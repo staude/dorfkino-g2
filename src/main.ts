@@ -40,7 +40,6 @@ import { Renderer } from './render'
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const VERSION = 'v17' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
 // Poster: Pipeline kopiert exakt weather-even-g2 (funktioniert auf der
 // Ziel-Hardware). Mit ?posters=0 abschaltbar; ?imgtest=1 zeigt beim Start
@@ -187,19 +186,14 @@ async function main(): Promise<void> {
     }
   }
 
-  /** Statuszeile: Seitenanzeige + Bild-Status (nur Seite 0). */
+  /** Statuszeile: Seitenanzeige + Bedienhinweis; "Bild lädt" nur solange
+   *  das Plakat aussteht (Fehler bleiben still - die Seite ist dann ohne Bild,
+   *  Diagnose ueber ?imgtest=1). */
   function detailStatus(d: DetailState): string {
     const parts: string[] = []
     if (d.pages.length > 1) parts.push(`Seite ${d.page + 1}/${d.pages.length}`)
-    if (d.page === 0 && POSTERS_ENABLED) {
-      if (d.poster === null) parts.push('Bild: laedt')
-      else if (!d.poster.ok) parts.push(`Bild: ${d.poster.reason}`)
-      else {
-        const f = d.poster.frames[d.frameIdx]
-        parts.push(`Bild: ${d.imgResult ?? 'sende'} ${f?.note ?? ''}`)
-      }
-    }
-    parts.push(d.page < d.pages.length - 1 ? 'Tipp>weiter' : 'DoppelTipp>zurueck')
+    if (d.page === 0 && POSTERS_ENABLED && d.poster === null) parts.push('Bild lädt ...')
+    parts.push(d.page < d.pages.length - 1 ? 'Tipp: weiter' : 'Doppeltipp: zurück')
     return parts.join('  |  ')
   }
 
@@ -240,7 +234,7 @@ async function main(): Promise<void> {
     if (state.name !== 'venues') return
     // Zeile 0 = No-Op-Kopfzeile (faengt den Auto-Select ab), danach die Venues.
     const items = ['- Spielstätte wählen -', ...state.groups.map((g) => venueLabel(g.label, g.count))]
-    await view.list(`${TITLE}  ${VERSION}`, items)
+    await view.list(TITLE, items)
   }
 
   // Programm-Liste (Firmware-Grenze: 20 Eintraege; kleinere Seiten halten die
@@ -415,7 +409,7 @@ async function main(): Promise<void> {
         ctx.font = 'bold 48px sans-serif'
         ctx.fillText('TEST', 70, 56)
         const bytes = canvasToBytes(canvas)
-        const result = await view.splash(`${TITLE}  ${VERSION}\nBild-Test (weather-Pipeline)`, bytes)
+        const result = await view.splash(`${TITLE}\nBild-Test (weather-Pipeline)`, bytes)
         await view.setStatus(`Start-Bild: ${result} (${bytes.length}B)`)
         await new Promise((r) => setTimeout(r, 6000))
       }

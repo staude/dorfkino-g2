@@ -47,18 +47,22 @@ optional Filmplakat als Graustufenbild.
   15:00 in DE). Der Offset wird IGNORIERT: naiveEpoch() liest nur die
   Komponenten (dorfkino.ts), format.ts liest sie mit getUTC*; "upcoming" gegen
   nowNaive() (Europe/Berlin). Sonst erscheint 15:00 als 17:00.
-- PLAKATE SIND OPT-IN (`?posters=1`), Stand 2026-07 AUS: Auf der getesteten
-  Even-App/Firmware schlaegt der BLE-Bildtransfer IMMER fehl (`sendFailed`) -
-  auch fuer das offizielle Even-Sample im exakten Template-Nachbau
-  (createStartUpPageContainer + sofortiges Senden). Plattform-Problem, kein
-  App-Problem. Nach Even-Update: mit `?imgtest=1` starten; gruener Verlauf auf
-  der Startseite = Bildweg ok -> Poster wieder standardmaessig aktivieren.
-  Ausgeschlossen wurden: PNG-Variante (RGBA/indexed/RGB), Byte-Groesse (1152B
-  scheitert), Uint8Array vs. number[], Delays/Retries, Container-Groesse,
-  createStartUp vs. rebuild. Pipeline (poster.ts + png.ts) ist fertig:
-  Proxy-URL laden, einpassen (max 66x100), 8-Stufen-Posterisierung ohne
-  Dither, colorType-2-RGB-PNG (kein toBlob/kein Alpha), Kandidaten
-  gross->klein mit sendFailed-Fallback.
+- PLAKATE (funktionieren, Standard AN; `?posters=0` aus, `?imgtest=1` =
+  Canvas-Testbild beim Start). DIE drei Regeln, hart auf Hardware erarbeitet:
+  1. **SDK-PIN 0.0.10 NIE ANHEBEN ohne Hardware-Test**: even_hub_sdk 0.0.12
+     -> updateImageRawData liefert auf der aktuellen Even-App IMMER
+     sendFailed (Bridge intern geaendert, API identisch). weather-even-g2
+     (funktioniert) pinnt ebenfalls 0.0.10.
+  2. **Byte-Budget ~4 KB**: 4133B ok, 7388B scheitert. loadPoster() sucht
+     clientseitig groesste Kombination Groesse x Stufen unter 4000B, sendet
+     EINMAL (kein Kalibrier-Loop ueber BLE).
+  3. **Uebergrosse Sends verklemmen den BLE-Bildkanal**: danach scheitern
+     auch kleine, vorher funktionierende Sends - bis Even-App-Neustart +
+     Bluetooth aus/an. Nie uebers Budget senden.
+  Pipeline = weather-even-g2-Muster: canvas.toDataURL('image/png') -> atob ->
+  number[], Send direkt nach dem Rebuild, keine Delays/Retries noetig.
+  Evens offizielles sample.png ist ein 16-Bit-PNG und wird abgelehnt
+  (unbrauchbare Referenz).
 - Plakat-URLs: `film.poster_proxy_url` (`/api/v1/films/{id}/poster`, streamt
   MIT `ACAO *`) nutzen; das statische `film.poster_url` (`/storage/posters`)
   sendet KEIN CORS (nur Fallback).
