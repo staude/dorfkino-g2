@@ -26,14 +26,20 @@ export type PosterResult =
   | { ok: true; frames: PosterFrame[] }
   | { ok: false; reason: string }
 
-// Zwei Kandidaten: 96x144 (Maximum - Bild-Container koennen bis 288x144) und
-// als Fallback 66x100, falls der groessere Send scheitert. Der Aufrufer
-// probiert sie in dieser Reihenfolge (ein Fallback, kein Loop).
+// BLE-Byte-Budget: 4133B (66x100/8 Stufen) ging auf der Hardware durch,
+// 7388B (96x144/8) scheiterte. Statt Groessen zu raten, wird clientseitig
+// (gratis) Groesse x Stufen durchprobiert, bis das PNG unters Budget passt -
+// gesendet wird dann genau EINMAL. Fallback bleibt 66x100/8 (bewiesen).
+const BYTE_BUDGET = 4500
 const SIZES: Array<[number, number]> = [
   [96, 144],
+  [88, 132],
+  [80, 120],
+  [72, 108],
   [66, 100],
 ]
-const LEVELS = 8
+const LEVEL_STEPS = [8, 6, 4]
+const FALLBACK: [number, number, number] = [66, 100, 8] // w, h, Stufen
 
 /**
  * Canvas -> PNG-Bytes als number[], EXAKT wie weather-even-g2/g2/icons.ts
@@ -92,25 +98,23 @@ export async function loadPoster(
   }
   try {
     const bmp = await createImageBitmap(new Blob([bytes as BlobPart]))
-    const frames: PosterFrame[] = []
-    for (const [w, h] of SIZES) {
+
+    const encode = (w: number, h: number, levels: number): PosterFrame => {
       const canvas = document.createElement('canvas')
       canvas.width = w
       canvas.height = h
       const ctx = canvas.getContext('2d')
       if (!ctx) throw new Error('kein 2d-Context')
-
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, w, h)
       const scale = Math.min(w / bmp.width, h / bmp.height)
       const dw = Math.max(1, Math.round(bmp.width * scale))
       const dh = Math.max(1, Math.round(bmp.height * scale))
       ctx.drawImage(bmp, Math.floor((w - dw) / 2), Math.floor((h - dh) / 2), dw, dh)
-
-      // Graustufen + Kontrast + Posterisierung in-place, dann Standard-Canvas-PNG.
+      // Graustufen + Kontrast + Posterisierung in-place, dann Canvas-PNG.
       const img = ctx.getImageData(0, 0, w, h)
       const px = img.data
-      const step = LEVELS > 1 ? 255 / (LEVELS - 1) : 255
+      const step = levels > 1 ? 255 / (levels - 1) : 255
       for (let i = 0; i < px.length; i += 4) {
         let v = contrast(luma(px[i], px[i + 1], px[i + 2]), cf)
         v = Math.round(Math.round(v / step) * step)
@@ -118,11 +122,30 @@ export async function loadPoster(
         px[i + 3] = 255
       }
       ctx.putImageData(img, 0, 0)
-
       const data = canvasToBytes(canvas)
-      frames.push({ data, width: w, height: h, note: `${w}x${h}/${data.length}B` })
+      return { data, width: w, height: h, note: `${w}x${h}/${data.length}B` }
     }
+
+    // Groesste Kombination finden, die unters Byte-Budget passt (Reihenfolge:
+    // erst Groesse halten und Stufen senken, dann kleinere Groesse).
+    let chosen: PosterFrame | null = null
+    outer: for (const [w, h] of SIZES) {
+      for (const levels of LEVEL_STEPS) {
+        const f = encode(w, h, levels)
+        if (f.data.length <= BYTE_BUDGET) {
+          chosen = f
+          break outer
+        }
+      }
+    }
+    const [fw, fh, fl] = FALLBACK
+    const fallback = encode(fw, fh, fl)
     bmp.close?.()
+    if (!chosen) chosen = fallback
+    const frames =
+      chosen.width === fallback.width && chosen.height === fallback.height
+        ? [chosen]
+        : [chosen, fallback]
     return { ok: true, frames }
   } catch (e) {
     return { ok: false, reason: `enc ${e instanceof Error ? e.message : String(e)}` }

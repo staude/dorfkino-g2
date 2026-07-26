@@ -40,7 +40,7 @@ import { Renderer } from './render'
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const VERSION = 'v15' // temporaerer Lade-Marker: sichtbar in der Startzeile
+const VERSION = 'v16' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
 // Poster: Pipeline kopiert exakt weather-even-g2 (funktioniert auf der
 // Ziel-Hardware). Mit ?posters=0 abschaltbar; ?imgtest=1 zeigt beim Start
@@ -167,8 +167,8 @@ async function main(): Promise<void> {
       state.frameIdx = 0
       state.imgResult = null
       if (state.page !== 0) return
-      // Grosse Variante zuerst; scheitert der Send, EINMAL auf die kleine
-      // zurueckfallen (kein Loop - der wuerde BLE fluten).
+      // Budget-optimierte Variante senden; scheitert der Transfer trotzdem,
+      // erst 1,5 s BLE-Erholung, dann EINMAL die bewaehrte kleine Variante.
       const res = await renderDetailPage()
       if (
         res === 'sendFailed' &&
@@ -178,6 +178,7 @@ async function main(): Promise<void> {
         state.screening.id === s.id &&
         state.page === 0
       ) {
+        await new Promise((r2) => setTimeout(r2, 1500))
         state.frameIdx = 1
         await renderDetailPage()
       }
