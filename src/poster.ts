@@ -110,9 +110,10 @@ export async function loadSample(): Promise<PosterResult> {
     const res = await fetch('/sample.png')
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = new Uint8Array(await res.arrayBuffer())
-    // Container == native Sample-Groesse (288x144), damit KEINE Groessen-
-    // Diskrepanz die Ursache sein kann.
-    return { ok: true, frames: [{ data, width: 288, height: 144, note: `SAMPLE/${data.length}B` }] }
+    // 200x100-Container wie im offiziellen Template (Host skaliert das
+    // 288x144-Sample selbst) - identisch zum Splash-Test, damit der einzige
+    // Unterschied createStartUp vs. rebuild ist.
+    return { ok: true, frames: [{ data, width: 200, height: 100, note: `SAMPLE/${data.length}B` }] }
   } catch (e) {
     return { ok: false, reason: `sample ${e instanceof Error ? e.message : String(e)}` }
   }

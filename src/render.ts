@@ -49,6 +49,47 @@ export class Renderer {
 
   constructor(private bridge: any) {}
 
+  /**
+   * DIAGNOSE-Startseite, exakter Nachbau des offiziellen image-Templates:
+   * Event-Layer-Text (Vollbild) + Statuszeile (y220/40) + Bild-Container
+   * 200x100 zentriert (x188,y40, id3 'frame') - alles im
+   * createStartUpPageContainer, Bilddaten sofort danach (wie das Original).
+   * Rueckgabe: updateImageRawData-Ergebnis.
+   */
+  async splash(text: string, imageBytes: Uint8Array): Promise<string> {
+    const eventLayer = new TextContainerProperty({
+      xPosition: 0, yPosition: 0, width: 576, height: 288,
+      borderWidth: 0, borderColor: 0, paddingLength: 0,
+      containerID: 1, containerName: 'eventLayer',
+      content: clamp(text, 500), isEventCapture: 1,
+    })
+    const statusC = new TextContainerProperty({
+      xPosition: 0, yPosition: 220, width: 576, height: 40,
+      borderWidth: 0, borderColor: 5, paddingLength: 4,
+      containerID: 2, containerName: 'status',
+      content: 'Sende Testbild ...', isEventCapture: 0,
+    })
+    const image = new ImageContainerProperty({
+      xPosition: 188, yPosition: 40, width: 200, height: 100,
+      containerID: 3, containerName: 'frame',
+    })
+    const ok = await this.render({
+      containerTotalNum: 3,
+      textObject: [eventLayer, statusC],
+      imageObject: [image],
+    })
+    if (!ok) return 'pageFailed'
+    try {
+      // wie das offizielle Template: direkt senden, ohne Wartezeit
+      const res = await this.bridge.updateImageRawData(
+        new ImageRawDataUpdate({ containerID: 3, containerName: 'frame', imageData: imageBytes }),
+      )
+      return String(res)
+    } catch (e) {
+      return `exception:${e instanceof Error ? e.message : String(e)}`
+    }
+  }
+
   /** Vollbild-Textseite (Titel + optionaler Rumpf). */
   async text(title: string, body = ''): Promise<void> {
     const content = body ? `${title}\n\n${body}` : title

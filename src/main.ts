@@ -40,7 +40,7 @@ import { Renderer } from './render'
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const VERSION = 'v11' // temporaerer Lade-Marker: sichtbar in der Startzeile
+const VERSION = 'v12' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
 const POSTERS_ENABLED =
   typeof window === 'undefined' ||
@@ -388,6 +388,25 @@ async function main(): Promise<void> {
   })
 
   window.addEventListener('beforeunload', () => unsubscribe())
+
+  // v12-DIAGNOSE: Startseite als exakter Nachbau des offiziellen image-
+  // Templates (Bild-Container im createStartUpPageContainer statt Rebuild).
+  // Zeigt, ob Bild-Container auf dieser Firmware nur beim Startaufbau
+  // funktionieren. Ergebnis 6 s sichtbar, dann normaler App-Start.
+  try {
+    const res = await fetch('/sample.png')
+    if (res.ok) {
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      const result = await view.splash(
+        `${TITLE}  ${VERSION}\nBild-Test Startseite (Template-Nachbau)`,
+        bytes,
+      )
+      await view.setStatus(`Start-Bild: ${result} (${bytes.length}B)`)
+      await new Promise((r) => setTimeout(r, 6000))
+    }
+  } catch (e) {
+    console.error('splash test failed:', e)
+  }
 
   // Los geht's.
   await loadProgram()
