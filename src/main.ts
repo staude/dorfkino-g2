@@ -40,7 +40,7 @@ import { Renderer } from './render'
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const VERSION = 'v13' // temporaerer Lade-Marker: sichtbar in der Startzeile
+const VERSION = 'v14' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
 // Poster: Pipeline kopiert exakt weather-even-g2 (funktioniert auf der
 // Ziel-Hardware). Mit ?posters=0 abschaltbar; ?imgtest=1 zeigt beim Start
