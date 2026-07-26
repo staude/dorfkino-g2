@@ -45,6 +45,7 @@ const POSTER_MARGIN = 8
 
 export class Renderer {
   private started = false
+  private lastWasList = false // fuer den Liste->Liste-Break (siehe list())
 
   constructor(private bridge: any) {}
 
@@ -65,10 +66,14 @@ export class Renderer {
       isEventCapture: 1,
     })
     await this.render({ containerTotalNum: 1, textObject: [main] })
+    this.lastWasList = false
   }
 
   /** Titelzeile + scrollbare Liste. Leere Liste -> Platzhalter-Item. */
   async list(title: string, items: string[]): Promise<void> {
+    // Hinweis: Der Auto-Auswahl-Event nach dem Listenaufbau wird in main.ts
+    // ueber ein Zeitfenster verworfen (ein Textseiten-Break hier fuehrte auf
+    // der Hardware zu einem schwarzen Bildschirm).
     const safe = items.slice(0, 20).map((s) => clamp(s, 64))
     const names = safe.length ? safe : ['(keine)']
 
@@ -111,6 +116,7 @@ export class Renderer {
       textObject: [titleC],
       listObject: [list],
     })
+    this.lastWasList = true
   }
 
   /**
@@ -126,6 +132,7 @@ export class Renderer {
     status: string,
     poster?: PosterBytes | null,
   ): Promise<string | null> {
+    this.lastWasList = false
     // Plakat rechts, vertikal zentriert; Bildgroesse variiert je Kandidat.
     const posterX = poster ? 576 - poster.width - POSTER_MARGIN : 0
     const posterY = poster ? Math.max(0, Math.floor((BODY_H - poster.height) / 2)) : 0

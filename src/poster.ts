@@ -99,6 +99,25 @@ async function encode(
  * Graustufen-PNG liefern. `{ ok:false, reason }` nur wenn fetch/Decode
  * scheitert (u. a. CORS) - dann bleibt die Detailseite ohne Bild.
  */
+/**
+ * DIAGNOSE: liefert das offizielle Even-Sample (public/sample.png, gruener
+ * Verlauf, bekannt funktionierend) als einzelnen Frame - um zu testen, ob die
+ * Firmware ueberhaupt PNG dekodiert. 200x100-Container wie im offiziellen
+ * image-Template (das 288x144-Sample wird vom Host skaliert).
+ */
+export async function loadSample(): Promise<PosterResult> {
+  try {
+    const res = await fetch('/sample.png')
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = new Uint8Array(await res.arrayBuffer())
+    // Container == native Sample-Groesse (288x144), damit KEINE Groessen-
+    // Diskrepanz die Ursache sein kann.
+    return { ok: true, frames: [{ data, width: 288, height: 144, note: `SAMPLE/${data.length}B` }] }
+  } catch (e) {
+    return { ok: false, reason: `sample ${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
 export async function loadPoster(
   url: string,
   opts: { contrast?: number; timeoutMs?: number } = {},

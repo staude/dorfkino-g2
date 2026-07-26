@@ -33,13 +33,14 @@ import {
   detailHeader,
   descriptionPages,
 } from './format'
-import { loadPoster, type PosterResult } from './poster'
+import { loadPoster, loadSample, type PosterResult } from './poster'
 import { Renderer } from './render'
 
 // Even Hub: Scroll-Gesten kommen als textEvent (SCROLL_TOP=1, SCROLL_BOTTOM=2).
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
+const VERSION = 'v10' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
 const POSTERS_ENABLED =
   typeof window === 'undefined' ||
@@ -84,7 +85,7 @@ async function main(): Promise<void> {
   // oeffnen. Daher: listEvents kurz nach dem Listenaufbau ignorieren (ein echter
   // Tipp kommt erst nach Reaktionszeit).
   let listReadyAt = 0
-  const LIST_SETTLE_MS = 900
+  const LIST_SETTLE_MS = 1500
 
   function errMsg(e: unknown): string {
     const m = e instanceof Error ? e.message : String(e)
@@ -159,7 +160,10 @@ async function main(): Promise<void> {
     if (!url) return
     busy = true // Laden/Kalibrieren serialisieren (keine parallelen Bild-Sends)
     try {
-      const r = await loadPoster(url)
+      // v9-DIAGNOSE: statt des echten Plakats das offizielle Even-Sample senden,
+      // um zu pruefen, ob die Firmware ueberhaupt PNG dekodiert. url unbenutzt.
+      void url
+      const r = await loadSample()
       if (!(state.name === 'detail' && state.screening.id === s.id)) return
       state.poster = r
       state.frameIdx = 0
@@ -234,7 +238,7 @@ async function main(): Promise<void> {
   async function renderVenues(): Promise<void> {
     if (state.name !== 'venues') return
     const items = state.groups.map((g) => venueLabel(g.label, g.count))
-    await view.list(TITLE, items)
+    await view.list(`${TITLE}  ${VERSION}`, items)
     listReadyAt = Date.now()
   }
 
@@ -364,13 +368,13 @@ async function main(): Promise<void> {
 
   const unsubscribe = bridge.onEvenHubEvent((event: any) => {
     if (event.listEvent) {
-      // Der Auto-/Fokus-Event nach dem Listenaufbau hat KEINEN Index (Protobuf
-      // laesst die 0 weg). Nur einen indexlosen Event kurz nach dem Aufbau
-      // verwerfen; echte Auswahlen von Item 1+ tragen ihren Index und bleiben
-      // immer erhalten.
-      const idx = event.listEvent.currentSelectItemIndex
-      const isAutoFocus = idx == null && Date.now() - listReadyAt < LIST_SETTLE_MS
-      if (!isAutoFocus) onListSelect(idx ?? 0)
+      // Nach dem Listenaufbau feuert die Firmware einen Auto-/Fokus-Event, der
+      // wie eine Auswahl aussieht -> ALLE listEvents kurz nach dem Aufbau
+      // verwerfen (ein echter Tipp kommt erst nach Reaktionszeit). Zusaetzlich
+      // bricht der Renderer die Liste->Liste-Kette mit einer Textseite.
+      if (Date.now() - listReadyAt >= LIST_SETTLE_MS) {
+        onListSelect(event.listEvent.currentSelectItemIndex ?? 0)
+      }
       return
     }
     if (event.textEvent) {
