@@ -69,12 +69,11 @@ export class Renderer {
     this.lastWasList = false
   }
 
-  /** Titelzeile + scrollbare Liste. Leere Liste -> Platzhalter-Item. */
+  /** Titelzeile + scrollbare Liste. Leere Liste -> Platzhalter-Item.
+   *  Wichtig: Zeile 0 sollte beim Aufrufer eine No-Op-Kopfzeile sein - die
+   *  Firmware feuert nach dem Listenaufbau einen Auto-Select auf Index 0. */
   async list(title: string, items: string[]): Promise<void> {
-    // Hinweis: Der Auto-Auswahl-Event nach dem Listenaufbau wird in main.ts
-    // ueber ein Zeitfenster verworfen (ein Textseiten-Break hier fuehrte auf
-    // der Hardware zu einem schwarzen Bildschirm).
-    const safe = items.slice(0, 20).map((s) => clamp(s, 64))
+    const safe = items.slice(0, 20).map((s) => clamp(s, 48))
     const names = safe.length ? safe : ['(keine)']
 
     const titleC = new TextContainerProperty({
@@ -111,12 +110,16 @@ export class Renderer {
       }),
     })
 
-    await this.render({
+    const ok = await this.render({
       containerTotalNum: 2,
       textObject: [titleC],
       listObject: [list],
     })
     this.lastWasList = true
+    if (!ok) {
+      // Nie stumm schwarz bleiben: Fehler sichtbar machen.
+      await this.text('LISTEN-FEHLER', `rebuild=false (${names.length} Zeilen)\n\nDoppeltipp: beenden`)
+    }
   }
 
   /**
@@ -185,19 +188,32 @@ export class Renderer {
       imageObject: [image],
     })
 
-    // Bilddaten getrennt und seriell nachschieben (nie nebenlaeufig). Nur EIN
-    // Versuch je Groesse - die Groessen-Kalibrierung (bei sendFailed kleineres
-    // Bild) macht der Aufrufer. Kurz setzen lassen nach dem Rebuild.
+    // Bilddaten getrennt und seriell nachschieben (nie nebenlaeufig).
+    // WICHTIG: imageData als plain number[] - das SDK hat kein toJSON, ein
+    // Uint8Array kann bei der Host-Serialisierung zu einem Objekt zerfallen
+    // (-> Rauschen/sendFailed). Hardware-erprobte Projekte (even-jarvis,
+    // tesla-even-g2, Tamagotchi) konvertieren genauso explizit.
+    // Nach dem Rebuild laenger setzen lassen (Brille rendert erst die Seite
+    // ueber BLE), bei sendFailed mit Abstand wiederholen.
+    const imageData = Array.from(poster.data)
+    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
     try {
-      await new Promise((r) => setTimeout(r, 200))
-      const res = await this.bridge.updateImageRawData(
-        new ImageRawDataUpdate({
-          containerID: 3,
-          containerName: 'poster',
-          imageData: poster.data,
-        }),
-      )
-      return String(res)
+      await delay(800)
+      let res = ''
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = String(
+          await this.bridge.updateImageRawData(
+            new ImageRawDataUpdate({
+              containerID: 3,
+              containerName: 'poster',
+              imageData,
+            }),
+          ),
+        )
+        if (res !== 'sendFailed') break
+        await delay(800)
+      }
+      return res
     } catch (e) {
       console.error('updateImageRawData failed:', e)
       return `exception:${e instanceof Error ? e.message : String(e)}`
@@ -219,7 +235,8 @@ export class Renderer {
     }
   }
 
-  private async render(spec: PageSpec): Promise<void> {
+  /** true = Seite steht; false = rebuild vom Host abgelehnt (z. B. oversize). */
+  private async render(spec: PageSpec): Promise<boolean> {
     if (!this.started) {
       const res = await this.bridge.createStartUpPageContainer(
         new CreateStartUpPageContainer(spec),
@@ -230,10 +247,13 @@ export class Renderer {
       // Dann greifen wir auf rebuild zurueck, statt leer zu bleiben.
       if (res !== 0) {
         console.warn('createStartUpPageContainer failed:', res, '- fallback to rebuild')
-        await this.bridge.rebuildPageContainer(new RebuildPageContainer(spec))
+        const ok = await this.bridge.rebuildPageContainer(new RebuildPageContainer(spec))
+        return ok !== false
       }
-    } else {
-      await this.bridge.rebuildPageContainer(new RebuildPageContainer(spec))
+      return true
     }
+    const ok = await this.bridge.rebuildPageContainer(new RebuildPageContainer(spec))
+    if (ok === false) console.error('rebuildPageContainer failed (oversize?)')
+    return ok !== false
   }
 }

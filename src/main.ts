@@ -40,7 +40,7 @@ import { Renderer } from './render'
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const VERSION = 'v10' // temporaerer Lade-Marker: sichtbar in der Startzeile
+const VERSION = 'v11' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
 const POSTERS_ENABLED =
   typeof window === 'undefined' ||
@@ -78,14 +78,11 @@ async function main(): Promise<void> {
 
   let state: State = { name: 'loading' }
   let busy = false
-  // Beim (Neu-)Aufbau einer Liste feuert die Firmware ein listEvent OHNE Index
-  // (= 0), also einen Fokus-/Auto-Event, der wie eine echte Auswahl von Item 0
-  // aussieht (Protobuf laesst die 0 weg -> nicht unterscheidbar). Frueher fing
-  // die Datums-Trennzeile auf Index 0 das ab; jetzt wuerde es den ersten Film
-  // oeffnen. Daher: listEvents kurz nach dem Listenaufbau ignorieren (ein echter
-  // Tipp kommt erst nach Reaktionszeit).
-  let listReadyAt = 0
-  const LIST_SETTLE_MS = 1500
+  // Nach jedem Listenaufbau feuert die Firmware einen Auto-Select auf Index 0
+  // (ohne Index im Protobuf, da 0 wegfaellt) - nicht von einem echten Tipp auf
+  // Zeile 0 unterscheidbar. Loesung: Zeile 0 ist in JEDER Liste eine No-Op-
+  // Kopfzeile, dann laeuft der Auto-Select (und ein Tipp darauf) ins Leere.
+  // Echte Eintraege beginnen bei Index 1 und tragen immer ihren Index.
 
   function errMsg(e: unknown): string {
     const m = e instanceof Error ? e.message : String(e)
@@ -237,31 +234,26 @@ async function main(): Promise<void> {
 
   async function renderVenues(): Promise<void> {
     if (state.name !== 'venues') return
-    const items = state.groups.map((g) => venueLabel(g.label, g.count))
+    // Zeile 0 = No-Op-Kopfzeile (faengt den Auto-Select ab), danach die Venues.
+    const items = ['- Spielstaette waehlen -', ...state.groups.map((g) => venueLabel(g.label, g.count))]
     await view.list(`${TITLE}  ${VERSION}`, items)
-    listReadyAt = Date.now()
   }
 
-  // Programm-Liste (Firmware-Grenze: 20 Eintraege). Passt alles in eine Seite,
-  // werden alle Vorstellungen gezeigt; sonst wird geblaettert - dann belegen
-  // "<< zurueck"/">> weiter" je einen Listenplatz. `actions` bildet jeden
-  // Listenindex auf eine Vorstellung oder eine Blaetter-Aktion ab.
-  const PROGRAM_PAGE = 19
-  type RowAction = Screening | 'next' | 'prev'
+  // Programm-Liste (Firmware-Grenze: 20 Eintraege; kleinere Seiten halten die
+  // Rebuild-Payload klein). Zeile 0 ist immer die No-Op-Kopfzeile; bei mehreren
+  // Seiten belegen "<< zurueck"/">> weiter" je einen Platz. `actions` bildet
+  // jeden Listenindex auf Vorstellung/Blaettern/No-Op (null) ab.
+  const PROGRAM_PAGE = 12
+  type RowAction = Screening | 'next' | 'prev' | null
   function programView(d: ProgramState): { items: string[]; actions: RowAction[] } {
     const showVenue = d.venue.code === ALL_VENUES
     const list = d.screenings
-    const items: string[] = []
-    const actions: RowAction[] = []
-    if (list.length <= 20) {
-      for (const s of list) {
-        items.push(programRowLabel(s, showVenue))
-        actions.push(s)
-      }
-      return { items, actions }
-    }
-    const start = d.page * PROGRAM_PAGE
-    if (d.page > 0) {
+    const totalPages = Math.max(1, Math.ceil(list.length / PROGRAM_PAGE))
+    const page = Math.min(d.page, totalPages - 1)
+    const items: string[] = [`- Programm ${page + 1}/${totalPages} -`]
+    const actions: RowAction[] = [null] // Kopfzeile: faengt den Auto-Select ab
+    const start = page * PROGRAM_PAGE
+    if (page > 0) {
       items.push('<< zurueck')
       actions.push('prev')
     }
@@ -278,13 +270,9 @@ async function main(): Promise<void> {
 
   async function renderProgram(): Promise<void> {
     if (state.name !== 'program') return
-    const pages = state.screenings.length > 20
-      ? `  ${state.page + 1}/${Math.ceil(state.screenings.length / PROGRAM_PAGE)}`
-      : ''
-    const title = clamp(`${state.venue.label}  ${state.venue.count}${pages}`, 60)
+    const title = clamp(`${state.venue.label}  ${state.venue.count}`, 60)
     const { items } = programView(state)
-    await view.list(title, items.length ? items : ['Keine Vorstellungen'])
-    listReadyAt = Date.now()
+    await view.list(title, items)
   }
 
   async function renderDetail(): Promise<void> {
@@ -316,13 +304,15 @@ async function main(): Promise<void> {
   function onListSelect(index: number): void {
     if (busy) return
     if (state.name === 'venues') {
-      const g = state.groups[index]
+      if (index === 0) return // No-Op-Kopfzeile / Auto-Select
+      const g = state.groups[index - 1]
       if (g) void openProgram(g)
     } else if (state.name === 'program') {
       const action = programView(state).actions[index]
       if (action === 'next') void changeProgramPage(1)
       else if (action === 'prev') void changeProgramPage(-1)
       else if (action) void openDetail(action)
+      // action === null: Kopfzeile / Auto-Select -> ignorieren
     }
   }
 
@@ -368,13 +358,9 @@ async function main(): Promise<void> {
 
   const unsubscribe = bridge.onEvenHubEvent((event: any) => {
     if (event.listEvent) {
-      // Nach dem Listenaufbau feuert die Firmware einen Auto-/Fokus-Event, der
-      // wie eine Auswahl aussieht -> ALLE listEvents kurz nach dem Aufbau
-      // verwerfen (ein echter Tipp kommt erst nach Reaktionszeit). Zusaetzlich
-      // bricht der Renderer die Liste->Liste-Kette mit einer Textseite.
-      if (Date.now() - listReadyAt >= LIST_SETTLE_MS) {
-        onListSelect(event.listEvent.currentSelectItemIndex ?? 0)
-      }
+      // Index 0 (auch der Auto-Select nach dem Listenaufbau) trifft immer die
+      // No-Op-Kopfzeile -> onListSelect ignoriert ihn dort.
+      onListSelect(event.listEvent.currentSelectItemIndex ?? 0)
       return
     }
     if (event.textEvent) {
