@@ -26,9 +26,13 @@ export type PosterResult =
   | { ok: true; frames: PosterFrame[] }
   | { ok: false; reason: string }
 
-// Eine Groesse, ein Send. 66x100 Portraet (2:3).
-const POSTER_W = 66
-const POSTER_H = 100
+// Zwei Kandidaten: 96x144 (Maximum - Bild-Container koennen bis 288x144) und
+// als Fallback 66x100, falls der groessere Send scheitert. Der Aufrufer
+// probiert sie in dieser Reihenfolge (ein Fallback, kein Loop).
+const SIZES: Array<[number, number]> = [
+  [96, 144],
+  [66, 100],
+]
 const LEVELS = 8
 
 /**
@@ -88,36 +92,38 @@ export async function loadPoster(
   }
   try {
     const bmp = await createImageBitmap(new Blob([bytes as BlobPart]))
-    const w = POSTER_W
-    const h = POSTER_H
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('kein 2d-Context')
+    const frames: PosterFrame[] = []
+    for (const [w, h] of SIZES) {
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('kein 2d-Context')
 
-    ctx.fillStyle = '#000'
-    ctx.fillRect(0, 0, w, h)
-    const scale = Math.min(w / bmp.width, h / bmp.height)
-    const dw = Math.max(1, Math.round(bmp.width * scale))
-    const dh = Math.max(1, Math.round(bmp.height * scale))
-    ctx.drawImage(bmp, Math.floor((w - dw) / 2), Math.floor((h - dh) / 2), dw, dh)
-    bmp.close?.()
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, w, h)
+      const scale = Math.min(w / bmp.width, h / bmp.height)
+      const dw = Math.max(1, Math.round(bmp.width * scale))
+      const dh = Math.max(1, Math.round(bmp.height * scale))
+      ctx.drawImage(bmp, Math.floor((w - dw) / 2), Math.floor((h - dh) / 2), dw, dh)
 
-    // Graustufen + Kontrast + Posterisierung in-place, dann Standard-Canvas-PNG.
-    const img = ctx.getImageData(0, 0, w, h)
-    const px = img.data
-    const step = LEVELS > 1 ? 255 / (LEVELS - 1) : 255
-    for (let i = 0; i < px.length; i += 4) {
-      let v = contrast(luma(px[i], px[i + 1], px[i + 2]), cf)
-      v = Math.round(Math.round(v / step) * step)
-      px[i] = px[i + 1] = px[i + 2] = Math.max(0, Math.min(255, Math.round(v)))
-      px[i + 3] = 255
+      // Graustufen + Kontrast + Posterisierung in-place, dann Standard-Canvas-PNG.
+      const img = ctx.getImageData(0, 0, w, h)
+      const px = img.data
+      const step = LEVELS > 1 ? 255 / (LEVELS - 1) : 255
+      for (let i = 0; i < px.length; i += 4) {
+        let v = contrast(luma(px[i], px[i + 1], px[i + 2]), cf)
+        v = Math.round(Math.round(v / step) * step)
+        px[i] = px[i + 1] = px[i + 2] = Math.max(0, Math.min(255, Math.round(v)))
+        px[i + 3] = 255
+      }
+      ctx.putImageData(img, 0, 0)
+
+      const data = canvasToBytes(canvas)
+      frames.push({ data, width: w, height: h, note: `${w}x${h}/${data.length}B` })
     }
-    ctx.putImageData(img, 0, 0)
-
-    const data = canvasToBytes(canvas)
-    return { ok: true, frames: [{ data, width: w, height: h, note: `${w}x${h}/${data.length}B` }] }
+    bmp.close?.()
+    return { ok: true, frames }
   } catch (e) {
     return { ok: false, reason: `enc ${e instanceof Error ? e.message : String(e)}` }
   }

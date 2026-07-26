@@ -40,7 +40,7 @@ import { Renderer } from './render'
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const VERSION = 'v14' // temporaerer Lade-Marker: sichtbar in der Startzeile
+const VERSION = 'v15' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
 // Poster: Pipeline kopiert exakt weather-even-g2 (funktioniert auf der
 // Ziel-Hardware). Mit ?posters=0 abschaltbar; ?imgtest=1 zeigt beim Start
@@ -166,8 +166,21 @@ async function main(): Promise<void> {
       state.poster = r
       state.frameIdx = 0
       state.imgResult = null
-      // Ein Frame, ein Send (weather-Muster) - Ergebnis landet in der Statuszeile.
-      if (state.page === 0) await renderDetailPage()
+      if (state.page !== 0) return
+      // Grosse Variante zuerst; scheitert der Send, EINMAL auf die kleine
+      // zurueckfallen (kein Loop - der wuerde BLE fluten).
+      const res = await renderDetailPage()
+      if (
+        res === 'sendFailed' &&
+        r.ok &&
+        r.frames.length > 1 &&
+        state.name === 'detail' &&
+        state.screening.id === s.id &&
+        state.page === 0
+      ) {
+        state.frameIdx = 1
+        await renderDetailPage()
+      }
     } finally {
       busy = false
     }
@@ -225,7 +238,7 @@ async function main(): Promise<void> {
   async function renderVenues(): Promise<void> {
     if (state.name !== 'venues') return
     // Zeile 0 = No-Op-Kopfzeile (faengt den Auto-Select ab), danach die Venues.
-    const items = ['- Spielstaette waehlen -', ...state.groups.map((g) => venueLabel(g.label, g.count))]
+    const items = ['- Spielstätte wählen -', ...state.groups.map((g) => venueLabel(g.label, g.count))]
     await view.list(`${TITLE}  ${VERSION}`, items)
   }
 
