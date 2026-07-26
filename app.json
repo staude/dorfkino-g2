@@ -1,0 +1,19 @@
+{
+  "package_id": "net.staude.dorfkinog2",
+  "name": "Dorfkino G2",
+  "version": "0.1.0",
+  "edition": "202601",
+  "min_app_version": "2.0.0",
+  "min_sdk_version": "0.0.11",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "Laedt das Kinoprogramm des Dorfkinos aus der Planer-API.",
+      "whitelist": [
+        "https://planer.dorfkino-im-buergertreff.de"
+      ]
+    }
+  ],
+  "supported_languages": ["de"]
+}
