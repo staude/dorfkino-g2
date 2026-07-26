@@ -43,14 +43,19 @@ optional Filmplakat als Graustufenbild.
 - Datenquelle: https://planer.dorfkino-im-buergertreff.de/api/v1/screenings
   (paginiert, CORS `*`, kein Key). Zwei Spielstaetten: `K7` (Kino K7) und
   `BT` (Kino im Buergertreff). Host steht in der app.json-network-whitelist.
-- Zeiten kommen als UTC (`+00:00`), Anzeige lokal (Europe/Berlin).
-- Plakate: 4-Bit-Graustufen ueber ImageContainer + updateImageRawData; der Host
-  macht das finale gray4. DEFAULT AN (mit `?posters=0` abschaltbar). Geladen
-  wird `film.poster_proxy_url` (`/api/v1/films/{id}/poster`) - streamt durch die
-  API MIT `ACAO *`, daher aus der WebView per fetch lesbar. Das statische
-  `film.poster_url` (`/storage/posters`) sendet KEIN CORS und dient nur als
-  Fallback. poster.ts: Weg 1 = gedithertes PNG in Container-Groesse; Weg 2
-  (Fallback bei Canvas-Fehler) = Roh-Bytes, Host skaliert selbst.
+- Zeiten: die API taggt `+00:00`, MEINT aber deutsche Wanduhrzeit (15:00 =
+  15:00 in DE). Der Offset wird IGNORIERT: naiveEpoch() liest nur die
+  Komponenten (dorfkino.ts), format.ts liest sie mit getUTC*; "upcoming" gegen
+  nowNaive() (Europe/Berlin). Sonst erscheint 15:00 als 17:00.
+- Plakate ueber ImageContainer + updateImageRawData. DEFAULT AN (mit
+  `?posters=0` abschaltbar). Geladen wird `film.poster_proxy_url`
+  (`/api/v1/films/{id}/poster`) - streamt durch die API MIT `ACAO *`, daher aus
+  der WebView per fetch lesbar. Das statische `film.poster_url`
+  (`/storage/posters`) sendet KEIN CORS und dient nur als Fallback.
+  poster.ts: Plakat -> Kontrast + Floyd-Steinberg auf 16 Stufen -> mit
+  **upng-js** als 16-Farben-4-Bit-INDEX-PNG (`UPNG.encode([rgba],w,h,16)`).
+  WICHTIG: die Firmware dekodiert NUR Index-PNG; ein Truecolor-PNG aus
+  canvas.toBlob() erscheint auf der Brille als Rauschen (im Simulator nicht!).
 - BILD-GROESSE: echte G2-Grenze ist Breite 20..200 x Hoehe **20..100** (NICHT
   die 288x144 aus der SDK-Doku). Ein zu hohes Bild -> `sendFailed`. Plakat daher
   64x100. Die Detail-Statuszeile zeigt das updateImageRawData-Ergebnis; bei
