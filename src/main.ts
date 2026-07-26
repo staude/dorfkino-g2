@@ -186,13 +186,18 @@ async function main(): Promise<void> {
     }
   }
 
-  /** Statuszeile: Seitenanzeige + Bedienhinweis; "Bild lädt" nur solange
-   *  das Plakat aussteht (Fehler bleiben still - die Seite ist dann ohne Bild,
-   *  Diagnose ueber ?imgtest=1). */
+  /** Statuszeile: Seitenanzeige + Bedienhinweis. "Bild lädt" solange das
+   *  Plakat aussteht; bei FEHLERN kurz die Ursache (Erfolg bleibt still).
+   *  sendFailed heisst meist: BLE-Bildkanal verklemmt -> Even-App neu starten
+   *  und Bluetooth aus/an. */
   function detailStatus(d: DetailState): string {
     const parts: string[] = []
     if (d.pages.length > 1) parts.push(`Seite ${d.page + 1}/${d.pages.length}`)
-    if (d.page === 0 && POSTERS_ENABLED && d.poster === null) parts.push('Bild lädt ...')
+    if (d.page === 0 && POSTERS_ENABLED) {
+      if (d.poster === null) parts.push('Bild lädt ...')
+      else if (!d.poster.ok) parts.push(`Bild: ${d.poster.reason}`)
+      else if (d.imgResult && d.imgResult !== 'success') parts.push(`Bild: ${d.imgResult}`)
+    }
     parts.push(d.page < d.pages.length - 1 ? 'Tipp: weiter' : 'Doppeltipp: zurück')
     return parts.join('  |  ')
   }
