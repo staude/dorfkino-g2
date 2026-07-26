@@ -50,13 +50,12 @@ export class Renderer {
   constructor(private bridge: any) {}
 
   /**
-   * DIAGNOSE-Startseite, exakter Nachbau des offiziellen image-Templates:
-   * Event-Layer-Text (Vollbild) + Statuszeile (y220/40) + Bild-Container
-   * 200x100 zentriert (x188,y40, id3 'frame') - alles im
-   * createStartUpPageContainer, Bilddaten sofort danach (wie das Original).
-   * Rueckgabe: updateImageRawData-Ergebnis.
+   * DIAGNOSE-Startseite: Bild-Container 272x130 (Geometrie wie der
+   * "headline"-Container der hardware-erprobten weather-even-g2) + Event-
+   * Layer-Text + Statuszeile. Bilddaten (number[], Canvas-PNG) sofort nach
+   * dem Seitenaufbau. Rueckgabe: updateImageRawData-Ergebnis.
    */
-  async splash(text: string, imageBytes: Uint8Array): Promise<string> {
+  async splash(text: string, imageBytes: number[]): Promise<string> {
     const eventLayer = new TextContainerProperty({
       xPosition: 0, yPosition: 0, width: 576, height: 288,
       borderWidth: 0, borderColor: 0, paddingLength: 0,
@@ -70,7 +69,7 @@ export class Renderer {
       content: 'Sende Testbild ...', isEventCapture: 0,
     })
     const image = new ImageContainerProperty({
-      xPosition: 188, yPosition: 40, width: 200, height: 100,
+      xPosition: 296, yPosition: 60, width: 272, height: 130,
       containerID: 3, containerName: 'frame',
     })
     const ok = await this.render({
@@ -229,32 +228,18 @@ export class Renderer {
       imageObject: [image],
     })
 
-    // Bilddaten getrennt und seriell nachschieben (nie nebenlaeufig).
-    // WICHTIG: imageData als plain number[] - das SDK hat kein toJSON, ein
-    // Uint8Array kann bei der Host-Serialisierung zu einem Objekt zerfallen
-    // (-> Rauschen/sendFailed). Hardware-erprobte Projekte (even-jarvis,
-    // tesla-even-g2, Tamagotchi) konvertieren genauso explizit.
-    // Nach dem Rebuild laenger setzen lassen (Brille rendert erst die Seite
-    // ueber BLE), bei sendFailed mit Abstand wiederholen.
-    const imageData = Array.from(poster.data)
-    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    // Bilddaten sofort nach dem Rebuild senden - exakt das Muster der
+    // hardware-erprobten weather-even-g2 (keine Delays, keine Retries,
+    // imageData als number[]).
     try {
-      await delay(800)
-      let res = ''
-      for (let attempt = 0; attempt < 3; attempt++) {
-        res = String(
-          await this.bridge.updateImageRawData(
-            new ImageRawDataUpdate({
-              containerID: 3,
-              containerName: 'poster',
-              imageData,
-            }),
-          ),
-        )
-        if (res !== 'sendFailed') break
-        await delay(800)
-      }
-      return res
+      const res = await this.bridge.updateImageRawData(
+        new ImageRawDataUpdate({
+          containerID: 3,
+          containerName: 'poster',
+          imageData: Array.from(poster.data),
+        }),
+      )
+      return String(res)
     } catch (e) {
       console.error('updateImageRawData failed:', e)
       return `exception:${e instanceof Error ? e.message : String(e)}`

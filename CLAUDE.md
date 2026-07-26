@@ -47,25 +47,33 @@ optional Filmplakat als Graustufenbild.
   15:00 in DE). Der Offset wird IGNORIERT: naiveEpoch() liest nur die
   Komponenten (dorfkino.ts), format.ts liest sie mit getUTC*; "upcoming" gegen
   nowNaive() (Europe/Berlin). Sonst erscheint 15:00 als 17:00.
-- Plakate ueber ImageContainer + updateImageRawData. DEFAULT AN (mit
-  `?posters=0` abschaltbar). Geladen wird `film.poster_proxy_url`
-  (`/api/v1/films/{id}/poster`) - streamt durch die API MIT `ACAO *`, daher aus
-  der WebView per fetch lesbar. Das statische `film.poster_url`
-  (`/storage/posters`) sendet KEIN CORS und dient nur als Fallback.
-  poster.ts: Plakat -> Kontrast + Floyd-Steinberg auf 16 Stufen -> mit
-  **upng-js** als 16-Farben-4-Bit-INDEX-PNG (`UPNG.encode([rgba],w,h,16)`).
-  WICHTIG: die Firmware dekodiert NUR Index-PNG; ein Truecolor-PNG aus
-  canvas.toBlob() erscheint auf der Brille als Rauschen (im Simulator nicht!).
-- BILD-GROESSE: echte G2-Grenze ist Breite 20..200 x Hoehe **20..100** (NICHT
-  die 288x144 aus der SDK-Doku). Ein zu hohes Bild -> `sendFailed`. Plakat daher
-  64x100. Die Detail-Statuszeile zeigt das updateImageRawData-Ergebnis; bei
-  `sendFailed` wird einmal wiederholt.
-- Detail ist PAGINIERT: Text-Container scrollen auf der Brille NICHT, lange
-  Inhaltsangaben muessen als Seiten kommen. Seite 0 = Kopf + Plakat, danach
-  Inhaltsangabe (descriptionPages). Einfachtipp = weiter, Doppeltipp = zurueck,
-  Swipe -> textEvent SCROLL_TOP(1)/SCROLL_BOTTOM(2) blaettert ebenfalls.
-- Text-Container scrollen per Swipe (Detailseite laesst lange Inhaltsangaben
-  scrollen); Einfach-/Doppeltipp bleiben fuer Navigation.
+- PLAKATE SIND OPT-IN (`?posters=1`), Stand 2026-07 AUS: Auf der getesteten
+  Even-App/Firmware schlaegt der BLE-Bildtransfer IMMER fehl (`sendFailed`) -
+  auch fuer das offizielle Even-Sample im exakten Template-Nachbau
+  (createStartUpPageContainer + sofortiges Senden). Plattform-Problem, kein
+  App-Problem. Nach Even-Update: mit `?imgtest=1` starten; gruener Verlauf auf
+  der Startseite = Bildweg ok -> Poster wieder standardmaessig aktivieren.
+  Ausgeschlossen wurden: PNG-Variante (RGBA/indexed/RGB), Byte-Groesse (1152B
+  scheitert), Uint8Array vs. number[], Delays/Retries, Container-Groesse,
+  createStartUp vs. rebuild. Pipeline (poster.ts + png.ts) ist fertig:
+  Proxy-URL laden, einpassen (max 66x100), 8-Stufen-Posterisierung ohne
+  Dither, colorType-2-RGB-PNG (kein toBlob/kein Alpha), Kandidaten
+  gross->klein mit sendFailed-Fallback.
+- Plakat-URLs: `film.poster_proxy_url` (`/api/v1/films/{id}/poster`, streamt
+  MIT `ACAO *`) nutzen; das statische `film.poster_url` (`/storage/posters`)
+  sendet KEIN CORS (nur Fallback).
+- LISTEN: Firmware-Limit 20 Eintraege; nach jedem Listenaufbau feuert die
+  Firmware einen AUTO-SELECT auf Index 0 (im Protobuf ohne Index, von einem
+  echten Tipp auf Zeile 0 nicht unterscheidbar). Loesung: Zeile 0 jeder Liste
+  ist eine No-Op-Kopfzeile ("- Spielstaette waehlen -", "- Programm x/y -");
+  echte Eintraege ab Index 1. Programm blaettert mit 12 Filmen/Seite
+  ("<< zurueck"/">> weiter"-Zeilen); rebuild-Ergebnis wird geprueft
+  (false -> Fehlerseite statt Schwarzbild).
+- Detail ist PAGINIERT: Text-Container scrollen auf der Brille NICHT (nur im
+  Simulator), lange Inhaltsangaben kommen als Seiten. Seite 0 = Kopf
+  (+ Plakat, falls aktiv), danach Inhaltsangabe (descriptionPages).
+  Einfachtipp = weiter, Doppeltipp = zurueck, Swipe -> textEvent
+  SCROLL_TOP(1)/SCROLL_BOTTOM(2) blaettert ebenfalls.
 - G2-Schrift rendert Umlaute/`ß` korrekt (im Simulator geprueft) -> Film-Daten
   unveraendert; eigene UI-Chrome in ae/oe/ue (Linien-Konvention).
 - Klicks auf Text-Container kommen als `sysEvent` (nicht `textEvent`);

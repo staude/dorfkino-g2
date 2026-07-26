@@ -33,18 +33,22 @@ import {
   detailHeader,
   descriptionPages,
 } from './format'
-import { loadPoster, loadSample, type PosterResult } from './poster'
+import { loadPoster, canvasToBytes, type PosterResult } from './poster'
 import { Renderer } from './render'
 
 // Even Hub: Scroll-Gesten kommen als textEvent (SCROLL_TOP=1, SCROLL_BOTTOM=2).
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const VERSION = 'v12' // temporaerer Lade-Marker: sichtbar in der Startzeile
+const VERSION = 'v13' // temporaerer Lade-Marker: sichtbar in der Startzeile
 const TITLE = 'Dorfkino Neuendettelsau'
-const POSTERS_ENABLED =
-  typeof window === 'undefined' ||
-  new URLSearchParams(window.location.search).get('posters') !== '0'
+// Poster: Pipeline kopiert exakt weather-even-g2 (funktioniert auf der
+// Ziel-Hardware). Mit ?posters=0 abschaltbar; ?imgtest=1 zeigt beim Start
+// ein Canvas-Testbild ueber denselben Weg.
+const PARAMS =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+const POSTERS_ENABLED = PARAMS?.get('posters') !== '0'
+const IMG_TEST = PARAMS?.get('imgtest') === '1'
 
 type VenuesState = { name: 'venues'; all: Screening[]; groups: VenueGroup[] }
 type ProgramState = {
@@ -157,27 +161,13 @@ async function main(): Promise<void> {
     if (!url) return
     busy = true // Laden/Kalibrieren serialisieren (keine parallelen Bild-Sends)
     try {
-      // v9-DIAGNOSE: statt des echten Plakats das offizielle Even-Sample senden,
-      // um zu pruefen, ob die Firmware ueberhaupt PNG dekodiert. url unbenutzt.
-      void url
-      const r = await loadSample()
+      const r = await loadPoster(url)
       if (!(state.name === 'detail' && state.screening.id === s.id)) return
       state.poster = r
       state.frameIdx = 0
       state.imgResult = null
-      if (!r.ok) {
-        if (state.page === 0) await renderDetailPage()
-        return
-      }
-      // Groessten Kandidaten finden, der ueber BLE durchgeht: bei sendFailed
-      // eine Stufe kleiner, bis success (oder alle Groessen probiert).
-      for (let i = 0; i < r.frames.length; i++) {
-        if (!(state.name === 'detail' && state.screening.id === s.id && state.page === 0)) return
-        state.frameIdx = i
-        const res = await renderDetailPage()
-        if (res === 'success') return
-        if (res && res !== 'sendFailed') return // anderer Fehler -> aufhoeren
-      }
+      // Ein Frame, ein Send (weather-Muster) - Ergebnis landet in der Statuszeile.
+      if (state.page === 0) await renderDetailPage()
     } finally {
       busy = false
     }
@@ -187,7 +177,7 @@ async function main(): Promise<void> {
   function detailStatus(d: DetailState): string {
     const parts: string[] = []
     if (d.pages.length > 1) parts.push(`Seite ${d.page + 1}/${d.pages.length}`)
-    if (d.page === 0) {
+    if (d.page === 0 && POSTERS_ENABLED) {
       if (d.poster === null) parts.push('Bild: laedt')
       else if (!d.poster.ok) parts.push(`Bild: ${d.poster.reason}`)
       else {
@@ -389,23 +379,35 @@ async function main(): Promise<void> {
 
   window.addEventListener('beforeunload', () => unsubscribe())
 
-  // v12-DIAGNOSE: Startseite als exakter Nachbau des offiziellen image-
-  // Templates (Bild-Container im createStartUpPageContainer statt Rebuild).
-  // Zeigt, ob Bild-Container auf dieser Firmware nur beim Startaufbau
-  // funktionieren. Ergebnis 6 s sichtbar, dann normaler App-Start.
-  try {
-    const res = await fetch('/sample.png')
-    if (res.ok) {
-      const bytes = new Uint8Array(await res.arrayBuffer())
-      const result = await view.splash(
-        `${TITLE}  ${VERSION}\nBild-Test Startseite (Template-Nachbau)`,
-        bytes,
-      )
-      await view.setStatus(`Start-Bild: ${result} (${bytes.length}B)`)
-      await new Promise((r) => setTimeout(r, 6000))
+  // Bild-Diagnose (?imgtest=1): Canvas-Testbild (Verlauf + "TEST") ueber die
+  // weather-even-g2-Pipeline (toDataURL -> number[]) auf der Startseite.
+  // NICHT das offizielle sample.png - das ist ein 16-Bit-PNG und wird von
+  // manchen App-Versionen abgelehnt.
+  if (IMG_TEST) {
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = 272
+      canvas.height = 130
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        ctx.fillStyle = '#000'
+        ctx.fillRect(0, 0, 272, 130)
+        const g = ctx.createLinearGradient(0, 0, 272, 0)
+        g.addColorStop(0, '#000')
+        g.addColorStop(1, '#fff')
+        ctx.fillStyle = g
+        ctx.fillRect(8, 76, 256, 40)
+        ctx.fillStyle = '#fff'
+        ctx.font = 'bold 48px sans-serif'
+        ctx.fillText('TEST', 70, 56)
+        const bytes = canvasToBytes(canvas)
+        const result = await view.splash(`${TITLE}  ${VERSION}\nBild-Test (weather-Pipeline)`, bytes)
+        await view.setStatus(`Start-Bild: ${result} (${bytes.length}B)`)
+        await new Promise((r) => setTimeout(r, 6000))
+      }
+    } catch (e) {
+      console.error('splash test failed:', e)
     }
-  } catch (e) {
-    console.error('splash test failed:', e)
   }
 
   // Los geht's.
