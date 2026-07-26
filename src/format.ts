@@ -1,7 +1,9 @@
 // Formatierung fuer die Brille. Monochrom, ein Blick genuegt: kurze
 // Zeilen, Datum als Trennzeile sobald sich der Tag aendert. Listen-Items
-// max. 64 Zeichen (SDK-Grenze). Eigene UI-Texte in ae/oe/ue-Schreibweise
-// (firmware-sicher); Film-Daten aus der API bleiben unveraendert.
+// max. 64 Zeichen (SDK-Grenze). Die G2-Schrift kann Umlaute/ss (auf Hardware
+// geprueft) -> UI-Texte und Film-Daten mit Umlauten. Zeiten: `when` ist eine
+// naive UTC-Epoche der deutschen Wanduhrzeit (siehe dorfkino.ts) -> hier immer
+// mit getUTC* lesen, damit 15:00 auch als 15:00 erscheint.
 
 import type { Screening } from './dorfkino'
 import { ALL_VENUES } from './dorfkino'
@@ -14,20 +16,20 @@ export function clamp(s: string, max: number): string {
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
 
 function hhmm(dt: Date): string {
-  const h = String(dt.getHours()).padStart(2, '0')
-  const m = String(dt.getMinutes()).padStart(2, '0')
+  const h = String(dt.getUTCHours()).padStart(2, '0')
+  const m = String(dt.getUTCMinutes()).padStart(2, '0')
   return `${h}:${m}`
 }
 
 function localDateKey(dt: Date): string {
-  return `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`
+  return `${dt.getUTCFullYear()}-${dt.getUTCMonth()}-${dt.getUTCDate()}`
 }
 
 /** Datums-Trennzeile, z. B. "-- Fr 07.08. --" */
 function dateHeader(dt: Date): string {
-  const wd = WEEKDAYS[dt.getDay()]
-  const dd = String(dt.getDate()).padStart(2, '0')
-  const mm = String(dt.getMonth() + 1).padStart(2, '0')
+  const wd = WEEKDAYS[dt.getUTCDay()]
+  const dd = String(dt.getUTCDate()).padStart(2, '0')
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
   return `-- ${wd} ${dd}.${mm}. --`
 }
 
@@ -83,10 +85,10 @@ export function screeningRowList(
 
 /** Volles Datum fuer die Detailseite: "Fr 07.08.2026  15:00" */
 function fullWhen(dt: Date): string {
-  const wd = WEEKDAYS[dt.getDay()]
-  const dd = String(dt.getDate()).padStart(2, '0')
-  const mm = String(dt.getMonth() + 1).padStart(2, '0')
-  return `${wd} ${dd}.${mm}.${dt.getFullYear()}  ${hhmm(dt)}`
+  const wd = WEEKDAYS[dt.getUTCDay()]
+  const dd = String(dt.getUTCDate()).padStart(2, '0')
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
+  return `${wd} ${dd}.${mm}.${dt.getUTCFullYear()}  ${hhmm(dt)}`
 }
 
 /** Zeile "2005 . 81 min . FSK 0 . Animation, Familie" (nur vorhandene Teile). */

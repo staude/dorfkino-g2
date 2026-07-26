@@ -44,6 +44,35 @@ export interface VenueGroup {
 /** Sammel-Code fuer die "Alle Spielstaetten"-Auswahl. */
 export const ALL_VENUES = '*'
 
+/**
+ * "Naive" Wanduhr-Zeit aus dem API-Zeitstempel. Wichtig: die API taggt die
+ * Zeit als `+00:00`, MEINT aber deutsche Ortszeit (die Wanduhrzeit, zu der der
+ * Film laeuft) - unabhaengig von Sommer-/Winterzeit. Wir lesen daher nur die
+ * Komponenten und bauen daraus eine UTC-Epoche, sodass spaeter getUTC* wieder
+ * exakt die Wanduhrzeit liefert (kein Runtime-Zeitzonen-Versatz, kein +00:00).
+ */
+function naiveEpoch(iso: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(iso)
+  if (!m) return NaN
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], m[6] ? +m[6] : 0)
+}
+
+/** Aktuelle deutsche Wanduhrzeit als naive UTC-Epoche (zum Vergleich mit when). */
+export function nowNaive(): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date())
+  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0')
+  return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second'))
+}
+
 function mapScreening(s: any): Screening {
   const film = s?.film ?? {}
   const genres = Array.isArray(film.genres)
@@ -53,9 +82,10 @@ function mapScreening(s: any): Screening {
     id: Number(s?.id ?? 0),
     title: String(s?.title ?? film.title ?? '?'),
     date: String(s?.date ?? ''),
-    when: new Date(s?.date ?? 0).getTime(),
+    when: naiveEpoch(String(s?.date ?? '')), // deutsche Wanduhrzeit (siehe naiveEpoch)
     cinema: String(s?.cinema ?? ''),
-    cinemaLabel: String(s?.cinema_label ?? s?.cinema ?? ''),
+    // API liefert ASCII "Buergertreff" -> auf der Brille mit Umlaut zeigen.
+    cinemaLabel: String(s?.cinema_label ?? s?.cinema ?? '').replace(/Buergertreff/g, 'Bürgertreff'),
     isExternal: s?.is_external === true,
     externalLocation: s?.external_location ?? null,
     film: {
@@ -98,7 +128,7 @@ export async function fetchScreenings(maxItems = 300): Promise<Screening[]> {
  */
 export function upcoming(
   list: Screening[],
-  now = Date.now(),
+  now = nowNaive(),
   graceMin = 120,
 ): Screening[] {
   const cutoff = now - graceMin * 60_000
@@ -126,5 +156,5 @@ export function venueGroups(list: Screening[]): VenueGroup[] {
     else m.set(key, { code: key, label: s.cinemaLabel || s.cinema || '?', count: 1 })
   }
   const venues = [...m.values()].sort((a, b) => a.label.localeCompare(b.label, 'de'))
-  return [{ code: ALL_VENUES, label: 'Alle Spielstaetten', count: list.length }, ...venues]
+  return [{ code: ALL_VENUES, label: 'Alle Spielstätten', count: list.length }, ...venues]
 }

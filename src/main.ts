@@ -40,7 +40,7 @@ import { Renderer, POSTER_BOX } from './render'
 const SCROLL_TOP_EVENT = 1
 const SCROLL_BOTTOM_EVENT = 2
 
-const TITLE = 'DORFKINO'
+const TITLE = 'Dorfkino Neuendettelsau'
 const POSTERS_ENABLED =
   typeof window === 'undefined' ||
   new URLSearchParams(window.location.search).get('posters') !== '0'
