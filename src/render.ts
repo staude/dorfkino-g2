@@ -182,20 +182,25 @@ export class Renderer {
     })
 
     // Bilddaten getrennt und seriell nachschieben (nie nebenlaeufig).
-    // Bei sendFailed (BLE-Transfer) einmal wiederholen - kann transient sein.
+    // sendFailed = BLE-Transfer fehlgeschlagen (kein Format-/Groessenfehler).
+    // Tritt v. a. beim ersten Senden direkt nach dem Rebuild / auf frischer
+    // Verbindung auf -> kurz setzen lassen und mit Backoff mehrfach versuchen.
+    const bytes = poster.data
+    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
     const send = async (): Promise<string> => {
       const res = await this.bridge.updateImageRawData(
-        new ImageRawDataUpdate({
-          containerID: 3,
-          containerName: 'poster',
-          imageData: poster.data,
-        }),
+        new ImageRawDataUpdate({ containerID: 3, containerName: 'poster', imageData: bytes }),
       )
       return String(res)
     }
     try {
-      let res = await send()
-      if (res === 'sendFailed') res = await send()
+      await delay(250) // Seite nach dem Rebuild setzen lassen
+      let res = ''
+      for (let attempt = 0; attempt < 4; attempt++) {
+        res = await send()
+        if (res !== 'sendFailed') break
+        await delay(400 + attempt * 400) // 0.4s, 0.8s, 1.2s
+      }
       return res
     } catch (e) {
       console.error('updateImageRawData failed:', e)
