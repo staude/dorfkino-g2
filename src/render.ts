@@ -39,16 +39,9 @@ export interface PosterBytes {
 const STATUS_H = 34
 const BODY_H = 288 - STATUS_H // 254
 
-// Plakat-Bereich rechts. WICHTIG: die Bild-Container-Grenze auf echter G2 ist
-// 20..200 (Breite) x 20..100 (Hoehe) - nicht die 288x144 aus der SDK-Doku
-// (ein 144 hohes Bild fuehrt zu sendFailed). 100 hoch, 2:3-Plakat -> ~66 breit;
-// auf 64 (Vielfache von 8) gerundet, Plakat wird per "contain" eingepasst.
-const POSTER_W = 64
-const POSTER_H = 100
-const POSTER_X = 576 - POSTER_W - 8 // 504
-const POSTER_Y = Math.floor((BODY_H - POSTER_H) / 2) // 77
-
-export const POSTER_BOX = { width: POSTER_W, height: POSTER_H }
+// Rechter Rand fuer das Plakat; die konkrete Bildgroesse variiert (der Aufrufer
+// waehlt die groesste, die ueber BLE durchgeht) -> Position dynamisch.
+const POSTER_MARGIN = 8
 
 export class Renderer {
   private started = false
@@ -133,10 +126,14 @@ export class Renderer {
     status: string,
     poster?: PosterBytes | null,
   ): Promise<string | null> {
+    // Plakat rechts, vertikal zentriert; Bildgroesse variiert je Kandidat.
+    const posterX = poster ? 576 - poster.width - POSTER_MARGIN : 0
+    const posterY = poster ? Math.max(0, Math.floor((BODY_H - poster.height) / 2)) : 0
+
     const text = new TextContainerProperty({
       xPosition: 0,
       yPosition: 0,
-      width: poster ? POSTER_X - 8 : 576, // mit Plakat: Platz rechts frei lassen
+      width: poster ? posterX - POSTER_MARGIN : 576, // Platz rechts frei lassen
       height: BODY_H,
       borderWidth: 0,
       borderColor: 5,
@@ -167,8 +164,8 @@ export class Renderer {
     }
 
     const image = new ImageContainerProperty({
-      xPosition: POSTER_X,
-      yPosition: POSTER_Y,
+      xPosition: posterX,
+      yPosition: posterY,
       width: poster.width,
       height: poster.height,
       containerID: 3,
@@ -181,27 +178,19 @@ export class Renderer {
       imageObject: [image],
     })
 
-    // Bilddaten getrennt und seriell nachschieben (nie nebenlaeufig).
-    // sendFailed = BLE-Transfer fehlgeschlagen (kein Format-/Groessenfehler).
-    // Tritt v. a. beim ersten Senden direkt nach dem Rebuild / auf frischer
-    // Verbindung auf -> kurz setzen lassen und mit Backoff mehrfach versuchen.
-    const bytes = poster.data
-    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
-    const send = async (): Promise<string> => {
+    // Bilddaten getrennt und seriell nachschieben (nie nebenlaeufig). Nur EIN
+    // Versuch je Groesse - die Groessen-Kalibrierung (bei sendFailed kleineres
+    // Bild) macht der Aufrufer. Kurz setzen lassen nach dem Rebuild.
+    try {
+      await new Promise((r) => setTimeout(r, 200))
       const res = await this.bridge.updateImageRawData(
-        new ImageRawDataUpdate({ containerID: 3, containerName: 'poster', imageData: bytes }),
+        new ImageRawDataUpdate({
+          containerID: 3,
+          containerName: 'poster',
+          imageData: poster.data,
+        }),
       )
       return String(res)
-    }
-    try {
-      await delay(250) // Seite nach dem Rebuild setzen lassen
-      let res = ''
-      for (let attempt = 0; attempt < 4; attempt++) {
-        res = await send()
-        if (res !== 'sendFailed') break
-        await delay(400 + attempt * 400) // 0.4s, 0.8s, 1.2s
-      }
-      return res
     } catch (e) {
       console.error('updateImageRawData failed:', e)
       return `exception:${e instanceof Error ? e.message : String(e)}`

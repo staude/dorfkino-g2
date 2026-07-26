@@ -1,23 +1,44 @@
-// Filmplakat -> 16-Farben-4-Bit-Index-PNG fuer die Brille.
+// Filmplakat -> kleine Graustufen-Truecolor-PNGs fuer die Brille.
 //
-// WICHTIG (auf echter Hardware verifiziert, vgl. even-toolkit / even-app-one):
-// updateImageRawData erwartet zwar PNG-Bytes, aber die Firmware dekodiert nur
-// ein **16-Farben-4-Bit-Index-PNG** (Palette). Ein normales Truecolor/RGBA-PNG
-// aus canvas.toBlob() kann sie NICHT dekodieren -> es erscheint nur Rauschen
-// (fuer jedes Bild aehnlich, weil man die PNG-Struktur roh sieht). Wir erzeugen
-// das Index-PNG daher mit UPNG.encode([rgba], w, h, 16) - genau das Format, das
-// das hardware-erprobte even-toolkit sendet.
+// Erkenntnisse (auf Hardware verifiziert):
+// - Die Firmware DEKODIERT ein normales Truecolor-PNG (canvas.toBlob) und macht
+//   daraus gray4 - genau wie das offizielle Even-image-Template (288x144, ~1KB).
+//   KEIN Index-PNG (fuehrte zu sendFailed), KEINE Roh-Pixel.
+// - Der BLE-Transfer hat ein Byte-Limit: ~1 KB (offizielles Sample) geht, 17 KB
+//   -> sendFailed. Der Grenzwert ist nicht dokumentiert, daher erzeugen wir
+//   MEHRERE Kandidaten (gross -> klein) und der Aufrufer sendet den groessten,
+//   der durchgeht (Selbst-Kalibrierung auf das Geraet).
+// - Klein bleibt das PNG durch Posterisierung auf wenige Graustufen OHNE Dither
+//   (Dither = hohe Entropie = grosses PNG und sah wie Rauschen aus). Grosse,
+//   gleichfarbige Flaechen komprimieren gut.
+// - WICHTIG: als PNG NICHT canvas.toBlob (liefert RGBA/colorType 6 -> die
+//   Firmware dekodiert das nicht -> Rauschen), sondern selbst als colorType-2-
+//   RGB (siehe png.ts) - so wie das offizielle Even-Sample.
 //
-// Pipeline in der WebView: Plakat dekodieren -> auf Container-Groesse einpassen
-// (contain, Rest schwarz) -> Graustufen + Kontrast + Floyd-Steinberg auf 16
-// Stufen (grau = idx*17) -> UPNG als 16-Farben-Index-PNG. Geladen wird die
-// CORS-faehige Proxy-URL (film.posterProxyUrl); das /storage-Plakat hat kein CORS.
+// Geladen wird die CORS-faehige Proxy-URL (film.posterProxyUrl).
 
-import UPNG from 'upng-js'
+import { grayToRgbPng } from './png'
+
+export interface PosterFrame {
+  data: Uint8Array
+  width: number
+  height: number
+  note: string // "64x96/3718B" - fuer Statuszeile/Diagnose
+}
 
 export type PosterResult =
-  | { ok: true; data: Uint8Array; width: number; height: number; note: string }
+  | { ok: true; frames: PosterFrame[] } // groesster zuerst
   | { ok: false; reason: string }
+
+// Kandidatengroessen (Portraet 2:3), gross -> klein. Der groesste, der ueber
+// BLE durchgeht, wird genommen. Posterisierung auf 8 Graustufen.
+const SIZES: Array<[number, number]> = [
+  [80, 120],
+  [64, 96],
+  [48, 72],
+  [40, 60],
+]
+const LEVELS = 8
 
 async function fetchBytes(url: string, timeoutMs: number): Promise<Uint8Array> {
   const ctrl = new AbortController()
@@ -39,20 +60,14 @@ function contrast(v: number, f: number): number {
   return Math.max(0, Math.min(255, (v - 128) * f + 128))
 }
 
-/**
- * Plakat-Bytes -> auf w x h eingepasstes, gedithertes 16-Farben-Index-PNG.
- * Wirft bei Canvas-/Encode-Fehlern (der Aufrufer meldet das als Status).
- */
-async function toIndexedPng(
-  bytes: Uint8Array,
+/** Plakat auf w x h einpassen, in Graustufen posterisieren, als RGB-PNG. */
+async function encode(
+  bmp: ImageBitmap,
   w: number,
   h: number,
+  levels: number,
   cf: number,
 ): Promise<Uint8Array> {
-  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
-    throw new Error('kein Canvas')
-  }
-  const bmp = await createImageBitmap(new Blob([bytes as BlobPart]))
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
@@ -65,71 +80,56 @@ async function toIndexedPng(
   const dw = Math.max(1, Math.round(bmp.width * scale))
   const dh = Math.max(1, Math.round(bmp.height * scale))
   ctx.drawImage(bmp, Math.floor((w - dw) / 2), Math.floor((h - dh) / 2), dw, dh)
-  bmp.close?.()
 
-  const img = ctx.getImageData(0, 0, w, h)
-  const px = img.data
-
-  // Graustufe + Kontrast -> float-Puffer.
-  const gray = new Float32Array(w * h)
+  // Canvas nur zum Skalieren; Graustufen (1 Byte/Pixel) selbst extrahieren und
+  // ueber png.ts als colorType-2-RGB kodieren (KEIN toBlob -> kein Alpha).
+  const px = ctx.getImageData(0, 0, w, h).data
+  const gray = new Uint8Array(w * h)
+  const step = levels > 1 ? 255 / (levels - 1) : 255
   for (let i = 0, p = 0; i < px.length; i += 4, p++) {
-    gray[p] = contrast(luma(px[i], px[i + 1], px[i + 2]), cf)
+    let v = contrast(luma(px[i], px[i + 1], px[i + 2]), cf)
+    v = Math.round(Math.round(v / step) * step) // posterisieren, kein Dither
+    gray[p] = Math.max(0, Math.min(255, v))
   }
-  // Floyd-Steinberg auf 16 Stufen (0..15 -> grau = idx*17).
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = y * w + x
-      const old = gray[p]
-      const level = Math.max(0, Math.min(15, Math.round((old / 255) * 15)))
-      const neu = level * 17
-      gray[p] = neu
-      const err = old - neu
-      if (x + 1 < w) gray[p + 1] += (err * 7) / 16
-      if (y + 1 < h) {
-        if (x > 0) gray[p + w - 1] += (err * 3) / 16
-        gray[p + w] += (err * 5) / 16
-        if (x + 1 < w) gray[p + w + 1] += (err * 1) / 16
-      }
-    }
-  }
-  // Zurueck als neutrales Grau (R=G=B, A=255) in den RGBA-Puffer.
-  for (let p = 0, i = 0; p < gray.length; p++, i += 4) {
-    const v = Math.max(0, Math.min(255, Math.round(gray[p])))
-    px[i] = px[i + 1] = px[i + 2] = v
-    px[i + 3] = 255
-  }
-
-  // 16-Farben-4-Bit-Index-PNG (Hardware-Format). cnum=16 erzwingt die Palette;
-  // da die Daten exakt 16 Graustufen sind, bleibt die Quantisierung verlustfrei.
-  const out = UPNG.encode([img.data.buffer], w, h, 16)
-  const u8 = new Uint8Array(out)
-  if (u8.length === 0) throw new Error('UPNG leer')
-  return u8
+  return grayToRgbPng(gray, w, h)
 }
 
 /**
- * Plakat laden und als 16-Farben-Index-PNG fuer updateImageRawData liefern.
- * `{ ok:false, reason }` wenn fetch (u. a. CORS) oder das Encoding scheitert -
- * dann bleibt die Detailseite ohne Bild (besser als Rauschen).
+ * Plakat laden und mehrere Groessen-Kandidaten (gross -> klein) als
+ * Graustufen-PNG liefern. `{ ok:false, reason }` nur wenn fetch/Decode
+ * scheitert (u. a. CORS) - dann bleibt die Detailseite ohne Bild.
  */
 export async function loadPoster(
   url: string,
-  w = 64,
-  h = 100,
   opts: { contrast?: number; timeoutMs?: number } = {},
 ): Promise<PosterResult> {
-  const cf = opts.contrast ?? 1.25
+  const cf = opts.contrast ?? 1.2
   const timeoutMs = opts.timeoutMs ?? 8000
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+    return { ok: false, reason: 'kein Canvas' }
+  }
   let bytes: Uint8Array
   try {
     bytes = await fetchBytes(url, timeoutMs)
   } catch (e) {
     return { ok: false, reason: `fetch ${e instanceof Error ? e.message : String(e)}` }
   }
+  let bmp: ImageBitmap
   try {
-    const data = await toIndexedPng(bytes, w, h, cf)
-    return { ok: true, data, width: w, height: h, note: 'idx4' }
+    bmp = await createImageBitmap(new Blob([bytes as BlobPart]))
   } catch (e) {
-    return { ok: false, reason: `enc ${e instanceof Error ? e.message : String(e)}` }
+    return { ok: false, reason: `decode ${e instanceof Error ? e.message : String(e)}` }
   }
+  const frames: PosterFrame[] = []
+  for (const [w, h] of SIZES) {
+    try {
+      const data = await encode(bmp, w, h, LEVELS, cf)
+      frames.push({ data, width: w, height: h, note: `${w}x${h}/${data.length}B` })
+    } catch {
+      // diese Groesse ueberspringen
+    }
+  }
+  bmp.close?.()
+  if (!frames.length) return { ok: false, reason: 'encode' }
+  return { ok: true, frames }
 }

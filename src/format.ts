@@ -6,7 +6,6 @@
 // mit getUTC* lesen, damit 15:00 auch als 15:00 erscheint.
 
 import type { Screening } from './dorfkino'
-import { ALL_VENUES } from './dorfkino'
 
 /** Auf max. `max` Zeichen kuerzen (ohne Ellipsis-Glyph, firmware-sicher). */
 export function clamp(s: string, max: number): string {
@@ -21,66 +20,27 @@ function hhmm(dt: Date): string {
   return `${h}:${m}`
 }
 
-function localDateKey(dt: Date): string {
-  return `${dt.getUTCFullYear()}-${dt.getUTCMonth()}-${dt.getUTCDate()}`
-}
-
-/** Datums-Trennzeile, z. B. "-- Fr 07.08. --" */
-function dateHeader(dt: Date): string {
-  const wd = WEEKDAYS[dt.getUTCDay()]
-  const dd = String(dt.getUTCDate()).padStart(2, '0')
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
-  return `-- ${wd} ${dd}.${mm}. --`
-}
-
 /** Menue-Zeile der Spielstaetten-Auswahl: "Kino K7  (3)" */
 export function venueLabel(label: string, count: number): string {
   return clamp(`${label}  (${count})`, 64)
 }
 
-/** Eine Listenzeile im Programm: Label plus zugehoerige Vorstellung.
- *  `screening === null` markiert eine Datums-Trennzeile (nicht anwaehlbar). */
-export interface ScreeningRow {
-  label: string
-  screening: Screening | null
-}
-
-/** "15:00  Felix - Ein Hase" bzw. mit Spielstaetten-Kuerzel "15:00 K7  ..." */
-function screeningLabel(s: Screening, showVenue: boolean): string {
-  const t = Number.isFinite(s.when) ? hhmm(new Date(s.when)) : '--:--'
-  const tag = showVenue && s.cinema ? ` ${s.cinema}` : ''
-  return clamp(`${t}${tag}  ${s.film.title}`, 64)
-}
-
 /**
- * Programmliste mit Datumszeilen: vor dem ersten Eintrag und immer dann,
- * wenn sich das (lokale) Datum aendert, eine Trennzeile. Auf `max` Zeilen
- * begrenzt, endet nie auf einer Trennzeile. Jede Zeile traegt ihre
- * Vorstellung mit, damit ein Tipp die richtige Vorstellung aufloest.
- * `venueCode === ALL_VENUES` blendet das Spielstaetten-Kuerzel je Zeile ein.
+ * Eine Programm-Listenzeile mit Datum: "Fr 07.08. 15:00  Titel" bzw. mit
+ * Spielstaetten-Kuerzel "Fr 07.08. 15:00 K7  Titel" (in der "Alle"-Ansicht).
+ * Das Datum steht in jeder Zeile, weil die Firmware-Liste auf 20 Eintraege
+ * begrenzt ist - separate Datums-Trennzeilen wuerden zu viele Plaetze kosten.
  */
-export function screeningRowList(
-  list: Screening[],
-  venueCode: string,
-  max = 20,
-): ScreeningRow[] {
-  const showVenue = venueCode === ALL_VENUES
-  const rows: ScreeningRow[] = []
-  let lastKey = ''
-  for (const s of list) {
-    const dt = Number.isFinite(s.when) ? new Date(s.when) : null
-    if (dt) {
-      const k = localDateKey(dt)
-      if (k !== lastKey) {
-        rows.push({ label: dateHeader(dt), screening: null })
-        lastKey = k
-      }
-    }
-    rows.push({ label: screeningLabel(s, showVenue), screening: s })
-  }
-  if (rows.length > max) rows.length = max
-  while (rows.length && rows[rows.length - 1].screening === null) rows.pop()
-  return rows
+export function programRowLabel(s: Screening, showVenue: boolean): string {
+  const dt = Number.isFinite(s.when) ? new Date(s.when) : null
+  const date = dt
+    ? `${WEEKDAYS[dt.getUTCDay()]} ${String(dt.getUTCDate()).padStart(2, '0')}.${String(
+        dt.getUTCMonth() + 1,
+      ).padStart(2, '0')}.`
+    : ''
+  const t = dt ? hhmm(dt) : '--:--'
+  const tag = showVenue && s.cinema ? ` ${s.cinema}` : ''
+  return clamp(`${date} ${t}${tag}  ${s.film.title}`, 64)
 }
 
 /** Volles Datum fuer die Detailseite: "Fr 07.08.2026  15:00" */

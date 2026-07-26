@@ -22,19 +22,19 @@ import {
   upcoming,
   byVenue,
   venueGroups,
+  ALL_VENUES,
   type Screening,
   type VenueGroup,
 } from './dorfkino'
 import {
   clamp,
   venueLabel,
-  screeningRowList,
+  programRowLabel,
   detailHeader,
   descriptionPages,
-  type ScreeningRow,
 } from './format'
 import { loadPoster, type PosterResult } from './poster'
-import { Renderer, POSTER_BOX } from './render'
+import { Renderer } from './render'
 
 // Even Hub: Scroll-Gesten kommen als textEvent (SCROLL_TOP=1, SCROLL_BOTTOM=2).
 const SCROLL_TOP_EVENT = 1
@@ -51,7 +51,8 @@ type ProgramState = {
   all: Screening[]
   groups: VenueGroup[]
   venue: VenueGroup
-  rows: ScreeningRow[]
+  screenings: Screening[] // kommende Vorstellungen der Spielstaette, sortiert
+  page: number // Listenseite (Firmware-Liste max. 20 Eintraege)
 }
 type DetailState = {
   name: 'detail'
@@ -60,6 +61,8 @@ type DetailState = {
   pages: string[] // Seite 0 = Kopf (Titel/Zeit/Ort), danach Inhaltsangabe
   page: number
   poster: PosterResult | null // null = noch nicht geladen; Bild nur auf Seite 0
+  frameIdx: number // welche Groesse (0 = groesste) aktuell gesendet wird
+  imgResult: string | null // letztes updateImageRawData-Ergebnis (Statuszeile)
 }
 type State =
   | { name: 'loading' }
@@ -74,6 +77,14 @@ async function main(): Promise<void> {
 
   let state: State = { name: 'loading' }
   let busy = false
+  // Beim (Neu-)Aufbau einer Liste feuert die Firmware ein listEvent OHNE Index
+  // (= 0), also einen Fokus-/Auto-Event, der wie eine echte Auswahl von Item 0
+  // aussieht (Protobuf laesst die 0 weg -> nicht unterscheidbar). Frueher fing
+  // die Datums-Trennzeile auf Index 0 das ab; jetzt wuerde es den ersten Film
+  // oeffnen. Daher: listEvents kurz nach dem Listenaufbau ignorieren (ein echter
+  // Tipp kommt erst nach Reaktionszeit).
+  let listReadyAt = 0
+  const LIST_SETTLE_MS = 900
 
   function errMsg(e: unknown): string {
     const m = e instanceof Error ? e.message : String(e)
@@ -109,9 +120,8 @@ async function main(): Promise<void> {
     const { all, groups } = state
     busy = true
     try {
-      const list = byVenue(all, venue.code)
-      const rows = screeningRowList(list, venue.code, 20)
-      state = { name: 'program', all, groups, venue, rows }
+      const screenings = byVenue(all, venue.code) // all ist bereits upcoming+sortiert
+      state = { name: 'program', all, groups, venue, screenings, page: 0 }
       await renderProgram()
     } catch (e) {
       state = { name: 'error', message: errMsg(e) }
@@ -127,7 +137,10 @@ async function main(): Promise<void> {
     busy = true
     try {
       const pages = [detailHeader(s), ...descriptionPages(s)]
-      state = { name: 'detail', from, screening: s, pages, page: 0, poster: null }
+      state = {
+        name: 'detail', from, screening: s, pages, page: 0,
+        poster: null, frameIdx: 0, imgResult: null,
+      }
       // Kopfseite sofort zeigen (noch ohne Bild).
       await renderDetailPage()
     } catch (e) {
@@ -136,47 +149,72 @@ async function main(): Promise<void> {
     } finally {
       busy = false
     }
-    // Plakat asynchron nachladen und Seite 0 damit neu rendern.
+    // Plakat asynchron nachladen und Groesse auf das Geraet kalibrieren.
     void loadPosterFor(s)
   }
 
   async function loadPosterFor(s: Screening): Promise<void> {
-    if (!POSTERS_ENABLED) return
+    if (!POSTERS_ENABLED || busy) return
     const url = s.film.posterProxyUrl ?? s.film.posterUrl
     if (!url) return
-    const poster = await loadPoster(url, POSTER_BOX.width, POSTER_BOX.height)
-    // Nur uebernehmen, wenn wir noch auf genau dieser Detailseite sind.
-    if (state.name === 'detail' && state.screening.id === s.id) {
-      state.poster = poster
-      if (state.page === 0) await renderDetailPage()
+    busy = true // Laden/Kalibrieren serialisieren (keine parallelen Bild-Sends)
+    try {
+      const r = await loadPoster(url)
+      if (!(state.name === 'detail' && state.screening.id === s.id)) return
+      state.poster = r
+      state.frameIdx = 0
+      state.imgResult = null
+      if (!r.ok) {
+        if (state.page === 0) await renderDetailPage()
+        return
+      }
+      // Groessten Kandidaten finden, der ueber BLE durchgeht: bei sendFailed
+      // eine Stufe kleiner, bis success (oder alle Groessen probiert).
+      for (let i = 0; i < r.frames.length; i++) {
+        if (!(state.name === 'detail' && state.screening.id === s.id && state.page === 0)) return
+        state.frameIdx = i
+        const res = await renderDetailPage()
+        if (res === 'success') return
+        if (res && res !== 'sendFailed') return // anderer Fehler -> aufhoeren
+      }
+    } finally {
+      busy = false
     }
   }
 
   /** Statuszeile: Seitenanzeige + Bild-Status (nur Seite 0). */
-  function detailStatus(d: DetailState, imgResult?: string | null): string {
+  function detailStatus(d: DetailState): string {
     const parts: string[] = []
     if (d.pages.length > 1) parts.push(`Seite ${d.page + 1}/${d.pages.length}`)
     if (d.page === 0) {
       if (d.poster === null) parts.push('Bild: laedt')
       else if (!d.poster.ok) parts.push(`Bild: ${d.poster.reason}`)
-      else if (imgResult) parts.push(`Bild: ${imgResult} (${d.poster.note})`)
+      else {
+        const f = d.poster.frames[d.frameIdx]
+        parts.push(`Bild: ${d.imgResult ?? 'sende'} ${f?.note ?? ''}`)
+      }
     }
     parts.push(d.page < d.pages.length - 1 ? 'Tipp>weiter' : 'DoppelTipp>zurueck')
     return parts.join('  |  ')
   }
 
-  /** Aktuelle Detailseite rendern; Seite 0 traegt (falls geladen) das Plakat. */
-  async function renderDetailPage(): Promise<void> {
-    if (state.name !== 'detail') return
+  /** Aktuelle Detailseite rendern; Seite 0 traegt (falls geladen) das Plakat.
+   *  Gibt das updateImageRawData-Ergebnis zurueck (fuer die Groessen-Kalibrierung). */
+  async function renderDetailPage(): Promise<string | null> {
+    if (state.name !== 'detail') return null
     const d = state
     const text = d.pages[d.page] ?? ''
-    const withPoster = d.page === 0 && d.poster?.ok === true ? d.poster : null
-    const posterArg = withPoster
-      ? { data: withPoster.data, width: withPoster.width, height: withPoster.height }
+    const frame = d.page === 0 && d.poster?.ok === true ? d.poster.frames[d.frameIdx] : null
+    const posterArg = frame
+      ? { data: frame.data, width: frame.width, height: frame.height }
       : undefined
+    d.imgResult = null // "sende" anzeigen, bis das Ergebnis da ist
     const imgResult = await view.detail(text, detailStatus(d), posterArg)
-    // Nach dem Bild-Upload das Ergebnis in die Statuszeile schreiben (in-place).
-    if (posterArg && imgResult) await view.setStatus(detailStatus(d, imgResult))
+    if (posterArg) {
+      d.imgResult = imgResult
+      await view.setStatus(detailStatus(d)) // Ergebnis in-place nachziehen
+    }
+    return imgResult
   }
 
   async function turnDetailPage(delta: number): Promise<void> {
@@ -197,13 +235,52 @@ async function main(): Promise<void> {
     if (state.name !== 'venues') return
     const items = state.groups.map((g) => venueLabel(g.label, g.count))
     await view.list(TITLE, items)
+    listReadyAt = Date.now()
+  }
+
+  // Programm-Liste (Firmware-Grenze: 20 Eintraege). Passt alles in eine Seite,
+  // werden alle Vorstellungen gezeigt; sonst wird geblaettert - dann belegen
+  // "<< zurueck"/">> weiter" je einen Listenplatz. `actions` bildet jeden
+  // Listenindex auf eine Vorstellung oder eine Blaetter-Aktion ab.
+  const PROGRAM_PAGE = 19
+  type RowAction = Screening | 'next' | 'prev'
+  function programView(d: ProgramState): { items: string[]; actions: RowAction[] } {
+    const showVenue = d.venue.code === ALL_VENUES
+    const list = d.screenings
+    const items: string[] = []
+    const actions: RowAction[] = []
+    if (list.length <= 20) {
+      for (const s of list) {
+        items.push(programRowLabel(s, showVenue))
+        actions.push(s)
+      }
+      return { items, actions }
+    }
+    const start = d.page * PROGRAM_PAGE
+    if (d.page > 0) {
+      items.push('<< zurueck')
+      actions.push('prev')
+    }
+    for (const s of list.slice(start, start + PROGRAM_PAGE)) {
+      items.push(programRowLabel(s, showVenue))
+      actions.push(s)
+    }
+    if (start + PROGRAM_PAGE < list.length) {
+      items.push('>> weiter')
+      actions.push('next')
+    }
+    return { items, actions }
   }
 
   async function renderProgram(): Promise<void> {
     if (state.name !== 'program') return
-    const title = clamp(`${state.venue.label}  ${state.venue.count}`, 60)
-    const items = state.rows.map((r) => r.label)
+    const pages = state.screenings.length > 20
+      ? `  ${state.page + 1}/${Math.ceil(state.screenings.length / PROGRAM_PAGE)}`
+      : ''
+    const title = clamp(`${state.venue.label}  ${state.venue.count}${pages}`, 60)
+    const { items } = programView(state)
     await view.list(title, items.length ? items : ['Keine Vorstellungen'])
+    listReadyAt = Date.now()
   }
 
   async function renderDetail(): Promise<void> {
@@ -238,9 +315,22 @@ async function main(): Promise<void> {
       const g = state.groups[index]
       if (g) void openProgram(g)
     } else if (state.name === 'program') {
-      const row = state.rows[index]
-      if (row && row.screening) void openDetail(row.screening)
-      // Datums-Trennzeile (row.screening === null): ignorieren
+      const action = programView(state).actions[index]
+      if (action === 'next') void changeProgramPage(1)
+      else if (action === 'prev') void changeProgramPage(-1)
+      else if (action) void openDetail(action)
+    }
+  }
+
+  async function changeProgramPage(delta: number): Promise<void> {
+    if (busy || state.name !== 'program') return
+    busy = true
+    try {
+      const pages = Math.ceil(state.screenings.length / PROGRAM_PAGE)
+      state.page = Math.max(0, Math.min(pages - 1, state.page + delta))
+      await renderProgram()
+    } finally {
+      busy = false
     }
   }
 
@@ -274,7 +364,13 @@ async function main(): Promise<void> {
 
   const unsubscribe = bridge.onEvenHubEvent((event: any) => {
     if (event.listEvent) {
-      onListSelect(event.listEvent.currentSelectItemIndex ?? 0)
+      // Der Auto-/Fokus-Event nach dem Listenaufbau hat KEINEN Index (Protobuf
+      // laesst die 0 weg). Nur einen indexlosen Event kurz nach dem Aufbau
+      // verwerfen; echte Auswahlen von Item 1+ tragen ihren Index und bleiben
+      // immer erhalten.
+      const idx = event.listEvent.currentSelectItemIndex
+      const isAutoFocus = idx == null && Date.now() - listReadyAt < LIST_SETTLE_MS
+      if (!isAutoFocus) onListSelect(idx ?? 0)
       return
     }
     if (event.textEvent) {
