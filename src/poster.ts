@@ -30,7 +30,7 @@ export type PosterResult =
 // 7388B (96x144/8) scheiterte. Statt Groessen zu raten, wird clientseitig
 // (gratis) Groesse x Stufen durchprobiert, bis das PNG unters Budget passt -
 // gesendet wird dann genau EINMAL. Fallback bleibt 66x100/8 (bewiesen).
-const BYTE_BUDGET = 4500
+const BYTE_BUDGET = 4000 // strikt unter dem bewiesenen Gutfall (4133B)
 const SIZES: Array<[number, number]> = [
   [96, 144],
   [88, 132],
