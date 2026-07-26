@@ -44,12 +44,13 @@ optional Filmplakat als Graustufenbild.
   (paginiert, CORS `*`, kein Key). Zwei Spielstaetten: `K7` (Kino K7) und
   `BT` (Kino im Buergertreff). Host steht in der app.json-network-whitelist.
 - Zeiten kommen als UTC (`+00:00`), Anzeige lokal (Europe/Berlin).
-- Plakate (`film.poster_url`): 4-Bit-Graustufen ueber ImageContainer
-  (max. 288 x 144) + updateImageRawData; der Host macht das finale gray4.
-  DEFAULT AUS - der Plakat-Host `/storage/posters` sendet KEINE CORS-Header,
-  daher scheitert der WebView-fetch. Mit `?posters=1` aktivierbar, sobald der
-  Server `Access-Control-Allow-Origin: *` fuer die Plakate liefert (oder Proxy).
-  Whitelist != CORS-Bypass (vgl. platform-glasses).
+- Plakate: 4-Bit-Graustufen ueber ImageContainer (max. 288 x 144) +
+  updateImageRawData; der Host macht das finale gray4. DEFAULT AN
+  (mit `?posters=0` abschaltbar). Geladen wird `film.poster_proxy_url`
+  (`/api/v1/films/{id}/poster`) - streamt durch die API MIT `ACAO *`, daher aus
+  der WebView per fetch lesbar. Das statische `film.poster_url`
+  (`/storage/posters`) sendet KEIN CORS und dient nur als Fallback. Kontrast/
+  Gamma am besten auf echter Brille tunen (Simulator rendert nur Lit-Maske).
 - Text-Container scrollen per Swipe (Detailseite laesst lange Inhaltsangaben
   scrollen); Einfach-/Doppeltipp bleiben fuer Navigation.
 - G2-Schrift rendert Umlaute/`ß` korrekt (im Simulator geprueft) -> Film-Daten

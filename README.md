@@ -49,16 +49,20 @@ Die Brille zeigt Bilder als 4-Bit-Graustufen (16 Stufen) ueber einen
 `ImageContainer` (max. 288 x 144 px) plus `updateImageRawData()`. Die Pipeline
 dafuer liegt in [`src/poster.ts`](src/poster.ts): Plakat laden -> auf
 Container-Groesse einpassen -> Graustufen + Kontrast + Floyd-Steinberg-Dithering
-auf 16 Stufen -> als PNG an die Brille. Standardmaessig **aus**; mit `?posters=1`
-in der URL aktivierbar.
+auf 16 Stufen -> als PNG an die Brille. Standardmaessig **an**; mit `?posters=0`
+in der URL abschaltbar.
 
-> **Blocker:** Der Plakat-Host (`/storage/posters/...`) sendet **keine
-> CORS-Header**, nur die API tut das. Ein Cross-Origin-`fetch` der Plakat-Bytes
-> aus der WebView wird daher geblockt, und die Detailseite bleibt Text-only.
-> Sobald der Server fuer `/storage/posters` den Header
-> `Access-Control-Allow-Origin: *` setzt (oder ein Proxy davor haengt), laeuft
-> die Graustufen-Pipeline ohne weitere Aenderung. Die app.json-Whitelist ist
-> kein CORS-Bypass.
+Geladen wird `film.poster_proxy_url` (`/api/v1/films/{id}/poster`) - dieser
+Endpoint streamt das Plakat durch die API und sendet dabei
+`Access-Control-Allow-Origin: *`, ist also aus der WebView per `fetch` lesbar.
+Das statische `film.poster_url` (`/storage/posters/...`) sendet **keine**
+CORS-Header und funktioniert nur in der nativen Handy-App - es dient hier nur
+als Fallback. Schlaegt ein Laden fehl, bleibt die Detailseite ohne Bild.
+
+> Kontrast/Gamma der Graustufen-Aufbereitung sind am Simulator schwer zu
+> beurteilen (er rendert eine Lit-Maske, nicht die echten 16 Gruentoene). Fein-
+> tuning am besten auf der echten Brille, Stellschraube: `contrast` in
+> `loadPoster()` bzw. ein zusaetzlicher Gamma-Schritt in `src/poster.ts`.
 
 ## Besonderheiten
 

@@ -10,9 +10,11 @@
 //   Einfachtipp        Spielstaette -> Programm, Vorstellung -> Detail
 //   Doppeltipp         zurueck; auf der Spielstaetten-Auswahl: beenden
 //
-// Plakate: standardmaessig aus (Plakat-Host sendet kein CORS). Mit
-// ?posters=1 in der URL wird die Graustufen-Pipeline (src/poster.ts)
-// versucht; scheitert sie, bleibt die Textseite ohne Bild.
+// Plakate: an. Geladen wird film.posterProxyUrl (/api/v1/films/{id}/poster),
+// die im Gegensatz zum statischen /storage-Plakat CORS `*` sendet und daher
+// aus der WebView lesbar ist. Die Graustufen-Pipeline liegt in src/poster.ts;
+// scheitert ein Laden, bleibt die Textseite ohne Bild. Mit ?posters=0
+// abschaltbar.
 
 import { waitForEvenAppBridge, OsEventTypeList } from '@evenrealities/even_hub_sdk'
 import {
@@ -29,8 +31,8 @@ import { Renderer, POSTER_BOX } from './render'
 
 const TITLE = 'DORFKINO'
 const POSTERS_ENABLED =
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('posters') === '1'
+  typeof window === 'undefined' ||
+  new URLSearchParams(window.location.search).get('posters') !== '0'
 
 type VenuesState = { name: 'venues'; all: Screening[]; groups: VenueGroup[] }
 type ProgramState = {
@@ -109,8 +111,9 @@ async function main(): Promise<void> {
       state = { name: 'detail', from, screening: s }
       // Text sofort zeigen; Plakat (falls aktiviert) danach nachladen.
       await view.detail(detailText(s))
-      if (POSTERS_ENABLED && s.film.posterUrl) {
-        const poster = await loadPoster(s.film.posterUrl, POSTER_BOX.width, POSTER_BOX.height)
+      const posterUrl = s.film.posterProxyUrl ?? s.film.posterUrl
+      if (POSTERS_ENABLED && posterUrl) {
+        const poster = await loadPoster(posterUrl, POSTER_BOX.width, POSTER_BOX.height)
         // Nur nachziehen, wenn wir noch auf genau dieser Detailseite sind.
         if (poster && state.name === 'detail' && state.screening.id === s.id) {
           await view.detail(detailText(s), poster)

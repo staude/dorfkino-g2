@@ -18,7 +18,8 @@ export interface Film {
   year: number | null
   fsk: string | null
   duration: number | null // Minuten
-  posterUrl: string | null
+  posterUrl: string | null // statisch (/storage/...), OHNE CORS -> nur native App
+  posterProxyUrl: string | null // /api/v1/films/{id}/poster, sendet CORS -> WebView
   genres: string[]
 }
 
@@ -65,6 +66,7 @@ function mapScreening(s: any): Screening {
       fsk: film.fsk != null ? String(film.fsk) : null,
       duration: typeof film.duration === 'number' ? film.duration : null,
       posterUrl: film.poster_url ? String(film.poster_url) : null,
+      posterProxyUrl: film.poster_proxy_url ? String(film.poster_proxy_url) : null,
       genres,
     },
   }
