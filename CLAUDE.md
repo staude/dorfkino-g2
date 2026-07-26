@@ -44,13 +44,21 @@ optional Filmplakat als Graustufenbild.
   (paginiert, CORS `*`, kein Key). Zwei Spielstaetten: `K7` (Kino K7) und
   `BT` (Kino im Buergertreff). Host steht in der app.json-network-whitelist.
 - Zeiten kommen als UTC (`+00:00`), Anzeige lokal (Europe/Berlin).
-- Plakate: 4-Bit-Graustufen ueber ImageContainer (max. 288 x 144) +
-  updateImageRawData; der Host macht das finale gray4. DEFAULT AN
-  (mit `?posters=0` abschaltbar). Geladen wird `film.poster_proxy_url`
-  (`/api/v1/films/{id}/poster`) - streamt durch die API MIT `ACAO *`, daher aus
-  der WebView per fetch lesbar. Das statische `film.poster_url`
-  (`/storage/posters`) sendet KEIN CORS und dient nur als Fallback. Kontrast/
-  Gamma am besten auf echter Brille tunen (Simulator rendert nur Lit-Maske).
+- Plakate: 4-Bit-Graustufen ueber ImageContainer + updateImageRawData; der Host
+  macht das finale gray4. DEFAULT AN (mit `?posters=0` abschaltbar). Geladen
+  wird `film.poster_proxy_url` (`/api/v1/films/{id}/poster`) - streamt durch die
+  API MIT `ACAO *`, daher aus der WebView per fetch lesbar. Das statische
+  `film.poster_url` (`/storage/posters`) sendet KEIN CORS und dient nur als
+  Fallback. poster.ts: Weg 1 = gedithertes PNG in Container-Groesse; Weg 2
+  (Fallback bei Canvas-Fehler) = Roh-Bytes, Host skaliert selbst.
+- BILD-GROESSE: echte G2-Grenze ist Breite 20..200 x Hoehe **20..100** (NICHT
+  die 288x144 aus der SDK-Doku). Ein zu hohes Bild -> `sendFailed`. Plakat daher
+  64x100. Die Detail-Statuszeile zeigt das updateImageRawData-Ergebnis; bei
+  `sendFailed` wird einmal wiederholt.
+- Detail ist PAGINIERT: Text-Container scrollen auf der Brille NICHT, lange
+  Inhaltsangaben muessen als Seiten kommen. Seite 0 = Kopf + Plakat, danach
+  Inhaltsangabe (descriptionPages). Einfachtipp = weiter, Doppeltipp = zurueck,
+  Swipe -> textEvent SCROLL_TOP(1)/SCROLL_BOTTOM(2) blaettert ebenfalls.
 - Text-Container scrollen per Swipe (Detailseite laesst lange Inhaltsangaben
   scrollen); Einfach-/Doppeltipp bleiben fuer Navigation.
 - G2-Schrift rendert Umlaute/`ß` korrekt (im Simulator geprueft) -> Film-Daten

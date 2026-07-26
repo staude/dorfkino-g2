@@ -7,14 +7,14 @@
 //
 // Bedienung:
 //   Swipe hoch/runter  Liste scrollen (Firmware, kein Event)
-//   Einfachtipp        Spielstaette -> Programm, Vorstellung -> Detail
+//   Einfachtipp        Spielstaette -> Programm, Vorstellung -> Detail,
+//                      im Detail: naechste Seite (Inhaltsangabe blaettern)
 //   Doppeltipp         zurueck; auf der Spielstaetten-Auswahl: beenden
 //
-// Plakate: an. Geladen wird film.posterProxyUrl (/api/v1/films/{id}/poster),
-// die im Gegensatz zum statischen /storage-Plakat CORS `*` sendet und daher
-// aus der WebView lesbar ist. Die Graustufen-Pipeline liegt in src/poster.ts;
-// scheitert ein Laden, bleibt die Textseite ohne Bild. Mit ?posters=0
-// abschaltbar.
+// Detail ist paginiert (Kopfseite mit Plakat, dann Inhaltsangabe seitenweise):
+// Text-Container scrollen auf der Brille nicht, lange Texte muessen als Seiten
+// kommen. Plakate: an. Geladen wird film.posterProxyUrl (CORS `*`); die
+// Statuszeile unten zeigt das Ergebnis des Bild-Uploads. Mit ?posters=0 aus.
 
 import { waitForEvenAppBridge, OsEventTypeList } from '@evenrealities/even_hub_sdk'
 import {
@@ -25,9 +25,20 @@ import {
   type Screening,
   type VenueGroup,
 } from './dorfkino'
-import { clamp, venueLabel, screeningRowList, detailText, type ScreeningRow } from './format'
-import { loadPoster } from './poster'
+import {
+  clamp,
+  venueLabel,
+  screeningRowList,
+  detailHeader,
+  descriptionPages,
+  type ScreeningRow,
+} from './format'
+import { loadPoster, type PosterResult } from './poster'
 import { Renderer, POSTER_BOX } from './render'
+
+// Even Hub: Scroll-Gesten kommen als textEvent (SCROLL_TOP=1, SCROLL_BOTTOM=2).
+const SCROLL_TOP_EVENT = 1
+const SCROLL_BOTTOM_EVENT = 2
 
 const TITLE = 'DORFKINO'
 const POSTERS_ENABLED =
@@ -42,7 +53,14 @@ type ProgramState = {
   venue: VenueGroup
   rows: ScreeningRow[]
 }
-type DetailState = { name: 'detail'; from: ProgramState; screening: Screening }
+type DetailState = {
+  name: 'detail'
+  from: ProgramState
+  screening: Screening
+  pages: string[] // Seite 0 = Kopf (Titel/Zeit/Ort), danach Inhaltsangabe
+  page: number
+  poster: PosterResult | null // null = noch nicht geladen; Bild nur auf Seite 0
+}
 type State =
   | { name: 'loading' }
   | VenuesState
@@ -108,20 +126,66 @@ async function main(): Promise<void> {
     const from = state
     busy = true
     try {
-      state = { name: 'detail', from, screening: s }
-      // Text sofort zeigen; Plakat (falls aktiviert) danach nachladen.
-      await view.detail(detailText(s))
-      const posterUrl = s.film.posterProxyUrl ?? s.film.posterUrl
-      if (POSTERS_ENABLED && posterUrl) {
-        const poster = await loadPoster(posterUrl, POSTER_BOX.width, POSTER_BOX.height)
-        // Nur nachziehen, wenn wir noch auf genau dieser Detailseite sind.
-        if (poster && state.name === 'detail' && state.screening.id === s.id) {
-          await view.detail(detailText(s), poster)
-        }
-      }
+      const pages = [detailHeader(s), ...descriptionPages(s)]
+      state = { name: 'detail', from, screening: s, pages, page: 0, poster: null }
+      // Kopfseite sofort zeigen (noch ohne Bild).
+      await renderDetailPage()
     } catch (e) {
       state = { name: 'error', message: errMsg(e) }
       await renderError()
+    } finally {
+      busy = false
+    }
+    // Plakat asynchron nachladen und Seite 0 damit neu rendern.
+    void loadPosterFor(s)
+  }
+
+  async function loadPosterFor(s: Screening): Promise<void> {
+    if (!POSTERS_ENABLED) return
+    const url = s.film.posterProxyUrl ?? s.film.posterUrl
+    if (!url) return
+    const poster = await loadPoster(url, POSTER_BOX.width, POSTER_BOX.height)
+    // Nur uebernehmen, wenn wir noch auf genau dieser Detailseite sind.
+    if (state.name === 'detail' && state.screening.id === s.id) {
+      state.poster = poster
+      if (state.page === 0) await renderDetailPage()
+    }
+  }
+
+  /** Statuszeile: Seitenanzeige + Bild-Status (nur Seite 0). */
+  function detailStatus(d: DetailState, imgResult?: string | null): string {
+    const parts: string[] = []
+    if (d.pages.length > 1) parts.push(`Seite ${d.page + 1}/${d.pages.length}`)
+    if (d.page === 0) {
+      if (d.poster === null) parts.push('Bild: laedt')
+      else if (!d.poster.ok) parts.push(`Bild: ${d.poster.reason}`)
+      else if (imgResult) parts.push(`Bild: ${imgResult} (${d.poster.note})`)
+    }
+    parts.push(d.page < d.pages.length - 1 ? 'Tipp>weiter' : 'DoppelTipp>zurueck')
+    return parts.join('  |  ')
+  }
+
+  /** Aktuelle Detailseite rendern; Seite 0 traegt (falls geladen) das Plakat. */
+  async function renderDetailPage(): Promise<void> {
+    if (state.name !== 'detail') return
+    const d = state
+    const text = d.pages[d.page] ?? ''
+    const withPoster = d.page === 0 && d.poster?.ok === true ? d.poster : null
+    const posterArg = withPoster
+      ? { data: withPoster.data, width: withPoster.width, height: withPoster.height }
+      : undefined
+    const imgResult = await view.detail(text, detailStatus(d), posterArg)
+    // Nach dem Bild-Upload das Ergebnis in die Statuszeile schreiben (in-place).
+    if (posterArg && imgResult) await view.setStatus(detailStatus(d, imgResult))
+  }
+
+  async function turnDetailPage(delta: number): Promise<void> {
+    if (busy || state.name !== 'detail' || state.pages.length < 2) return
+    busy = true
+    try {
+      const n = state.pages.length
+      state.page = (state.page + delta + n) % n
+      await renderDetailPage()
     } finally {
       busy = false
     }
@@ -143,8 +207,7 @@ async function main(): Promise<void> {
   }
 
   async function renderDetail(): Promise<void> {
-    if (state.name !== 'detail') return
-    await view.detail(detailText(state.screening))
+    await renderDetailPage()
   }
 
   async function renderError(): Promise<void> {
@@ -185,6 +248,14 @@ async function main(): Promise<void> {
     // Klicks auf Text-Container kommen als sysEvent (nicht textEvent).
     if (busy) return
     if (state.name === 'error') void loadProgram()
+    else if (state.name === 'detail') void turnDetailPage(1) // weiterblaettern
+  }
+
+  function onScroll(direction: number): void {
+    // Swipe im Detail-Text blaettert (Text-Container scrollen selbst nicht).
+    if (busy || state.name !== 'detail') return
+    if (direction === SCROLL_BOTTOM_EVENT) void turnDetailPage(1)
+    else if (direction === SCROLL_TOP_EVENT) void turnDetailPage(-1)
   }
 
   function onDoubleClick(): void {
@@ -204,6 +275,11 @@ async function main(): Promise<void> {
   const unsubscribe = bridge.onEvenHubEvent((event: any) => {
     if (event.listEvent) {
       onListSelect(event.listEvent.currentSelectItemIndex ?? 0)
+      return
+    }
+    if (event.textEvent) {
+      // Scroll-Gesten auf Text-Containern (Detail-Blaettern).
+      onScroll(event.textEvent.eventType ?? 0)
       return
     }
     if (event.sysEvent) {

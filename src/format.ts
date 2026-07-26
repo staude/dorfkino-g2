@@ -100,11 +100,12 @@ function metaLine(s: Screening): string {
 }
 
 /**
- * Detailtext einer Vorstellung, zeilenweise. Kopf (Titel, Meta, Zeit, Ort)
- * plus gekuerzte Inhaltsangabe. `bodyMax` begrenzt die Beschreibung, damit
- * die Textseite nicht ueberlaeuft.
+ * Kopfseite der Detailansicht: Titel, Meta, Zeit, Ort - ganz ohne
+ * Inhaltsangabe. Bewusst kurz, damit sie neben dem Plakat sicher in eine
+ * Bildschirmseite passt (auf der Brille scrollt ein Text-Container nicht,
+ * lange Inhalte muessen paginiert werden -> descriptionPages()).
  */
-export function detailText(s: Screening, bodyMax = 380): string {
+export function detailHeader(s: Screening): string {
   const where = s.isExternal && s.externalLocation ? s.externalLocation : s.cinemaLabel
   const dt = Number.isFinite(s.when) ? new Date(s.when) : null
   const lines: string[] = []
@@ -114,9 +115,28 @@ export function detailText(s: Screening, bodyMax = 380): string {
   lines.push('')
   if (dt) lines.push(fullWhen(dt))
   if (where) lines.push(where)
-  if (s.film.description) {
-    lines.push('')
-    lines.push(clamp(s.film.description.replace(/\s+/g, ' ').trim(), bodyMax))
-  }
   return lines.join('\n')
+}
+
+/**
+ * Inhaltsangabe in Seiten a ~`perPage` Zeichen aufteilen, an Wortgrenzen.
+ * Leere Beschreibung -> leeres Array (dann gibt es nur die Kopfseite).
+ * Auf `maxPages` begrenzt, damit sehr lange Texte die Navigation nicht sprengen.
+ */
+export function descriptionPages(s: Screening, perPage = 360, maxPages = 6): string[] {
+  const text = s.film.description.replace(/\s+/g, ' ').trim()
+  if (!text) return []
+  const words = text.split(' ')
+  const pages: string[] = []
+  let cur = ''
+  for (const w of words) {
+    if (cur.length + w.length + 1 > perPage && cur) {
+      pages.push(cur)
+      cur = ''
+      if (pages.length >= maxPages) break
+    }
+    cur = cur ? `${cur} ${w}` : w
+  }
+  if (cur && pages.length < maxPages) pages.push(cur)
+  return pages
 }

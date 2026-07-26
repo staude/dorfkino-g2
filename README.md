@@ -26,8 +26,8 @@ Spielstaetten-Kuerzel (`K7` / `BT`).
 
 | Eingabe | Wirkung |
 |---|---|
-| Swipe hoch/runter | Liste scrollen bzw. Detailtext scrollen |
-| Einfachtipp | Spielstaette -> Programm, Vorstellung -> Detail |
+| Swipe hoch/runter | Liste scrollen; im Detail: Inhaltsangabe blaettern |
+| Einfachtipp | Spielstaette -> Programm, Vorstellung -> Detail; im Detail: naechste Seite |
 | Doppeltipp | zurueck; auf der Spielstaetten-Auswahl: Plugin beenden |
 
 ## Setup und Start
@@ -46,11 +46,17 @@ Spielstaetten-Kuerzel (`K7` / `BT`).
 ## Filmplakate als Graustufenbild
 
 Die Brille zeigt Bilder als 4-Bit-Graustufen (16 Stufen) ueber einen
-`ImageContainer` (max. 288 x 144 px) plus `updateImageRawData()`. Die Pipeline
-dafuer liegt in [`src/poster.ts`](src/poster.ts): Plakat laden -> auf
-Container-Groesse einpassen -> Graustufen + Kontrast + Floyd-Steinberg-Dithering
-auf 16 Stufen -> als PNG an die Brille. Standardmaessig **an**; mit `?posters=0`
-in der URL abschaltbar.
+`ImageContainer` plus `updateImageRawData()`. Die Pipeline dafuer liegt in
+[`src/poster.ts`](src/poster.ts): Plakat laden -> auf Container-Groesse
+einpassen -> Graustufen + Kontrast + Floyd-Steinberg-Dithering auf 16 Stufen ->
+als PNG an die Brille (bei Canvas-Fehler Fallback auf die Roh-Bytes, dann macht
+der Host das gray4). Standardmaessig **an**; mit `?posters=0` abschaltbar.
+
+> **Bild-Groesse:** Die echte Hardware-Grenze fuer Bild-Container ist
+> **20..200 px breit x 20..100 px hoch** (nicht die 288 x 144 aus der SDK-Doku -
+> ein zu hohes Bild fuehrt zu `sendFailed`). Das Plakat ist daher 64 x 100.
+> Die Statuszeile der Detailseite zeigt das Ergebnis des Bild-Uploads
+> (`success` / `sendFailed` / ...), was das Debuggen auf der Brille erleichtert.
 
 Geladen wird `film.poster_proxy_url` (`/api/v1/films/{id}/poster`) - dieser
 Endpoint streamt das Plakat durch die API und sendet dabei

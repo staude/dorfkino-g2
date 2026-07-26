@@ -5,9 +5,11 @@
 // Layouts:
 //   text()   Vollbild-Text-Container (Laden/Fehler/Meldung), faengt Events.
 //   list()   Titelzeile oben (ohne Event) + Listen-Container darunter (Event).
-//   detail() Vorstellungs-Detail: Text links (Event-Layer), optional
-//            Plakat-Bild rechts. Bilddaten kommen nach dem Rebuild per
-//            updateImageRawData (Bild-Container starten leer).
+//   detail() Vorstellungs-Detail: Text links (Event-Layer), unten eine
+//            Statuszeile (Seitenanzeige / Bild-Status), optional Plakat-Bild
+//            rechts. Bilddaten kommen nach dem Rebuild per updateImageRawData
+//            (Bild-Container starten leer) -> detail() gibt das Ergebnis
+//            zurueck, damit der Aufrufer Fehler auf der Brille anzeigen kann.
 
 import {
   CreateStartUpPageContainer,
@@ -19,7 +21,6 @@ import {
   TextContainerProperty,
 } from '@evenrealities/even_hub_sdk'
 import { clamp } from './format'
-import type { PosterImage } from './poster'
 
 type PageSpec = {
   containerTotalNum: number
@@ -28,11 +29,24 @@ type PageSpec = {
   imageObject?: ImageContainerProperty[]
 }
 
-// Plakat-Bereich rechts (Portraet 2:3, in den Bildlimits 20..288 x 20..144).
-const POSTER_W = 96
-const POSTER_H = 144
-const POSTER_X = 576 - POSTER_W - 8 // 472
-const POSTER_Y = Math.floor((288 - POSTER_H) / 2) // 72
+export interface PosterBytes {
+  data: Uint8Array | number[]
+  width: number
+  height: number
+}
+
+// Statuszeile unten; Text-/Plakat-Bereich darueber.
+const STATUS_H = 34
+const BODY_H = 288 - STATUS_H // 254
+
+// Plakat-Bereich rechts. WICHTIG: die Bild-Container-Grenze auf echter G2 ist
+// 20..200 (Breite) x 20..100 (Hoehe) - nicht die 288x144 aus der SDK-Doku
+// (ein 144 hohes Bild fuehrt zu sendFailed). 100 hoch, 2:3-Plakat -> ~66 breit;
+// auf 64 (Vielfache von 8) gerundet, Plakat wird per "contain" eingepasst.
+const POSTER_W = 64
+const POSTER_H = 100
+const POSTER_X = 576 - POSTER_W - 8 // 504
+const POSTER_Y = Math.floor((BODY_H - POSTER_H) / 2) // 77
 
 export const POSTER_BOX = { width: POSTER_W, height: POSTER_H }
 
@@ -107,22 +121,23 @@ export class Renderer {
   }
 
   /**
-   * Detailseite. Ohne Plakat: Vollbild-Text (Event-Layer). Mit Plakat: Text
-   * schmaler links, Bild-Container rechts. Das Bild wird nach dem Rebuild
-   * per updateImageRawData gefuellt (serielle Bridge-Calls!). Ein
-   * fehlgeschlagener Bild-Upload aendert die Textseite nicht.
+   * Detailseite: Text-Container (Event-Layer, id 1) + Statuszeile (id 2),
+   * optional Plakat-Bild rechts (id 3). Mit Plakat wird der Text schmaler,
+   * damit er nicht unter dem Bild liegt. Das Bild wird nach dem Rebuild per
+   * updateImageRawData gefuellt und dessen Ergebnis zurueckgegeben
+   * ('success' | 'imageSizeInvalid' | ... | 'exception:<msg>' | null ohne Bild),
+   * damit der Aufrufer Fehler in der Statuszeile sichtbar machen kann.
    */
-  async detail(body: string, poster?: PosterImage | null): Promise<void> {
-    if (!poster) {
-      await this.text(body)
-      return
-    }
-
+  async detail(
+    body: string,
+    status: string,
+    poster?: PosterBytes | null,
+  ): Promise<string | null> {
     const text = new TextContainerProperty({
       xPosition: 0,
       yPosition: 0,
-      width: POSTER_X - 8, // Platz fuer das Plakat rechts frei lassen
-      height: 288,
+      width: poster ? POSTER_X - 8 : 576, // mit Plakat: Platz rechts frei lassen
+      height: BODY_H,
       borderWidth: 0,
       borderColor: 5,
       paddingLength: 6,
@@ -132,32 +147,74 @@ export class Renderer {
       isEventCapture: 1, // Bild-Container faengt keine Events -> Text-Layer
     })
 
+    const statusC = new TextContainerProperty({
+      xPosition: 0,
+      yPosition: BODY_H,
+      width: 576,
+      height: STATUS_H,
+      borderWidth: 0,
+      borderColor: 5,
+      paddingLength: 6,
+      containerID: 2,
+      containerName: 'status',
+      content: clamp(status, 120),
+      isEventCapture: 0,
+    })
+
+    if (!poster) {
+      await this.render({ containerTotalNum: 2, textObject: [text, statusC] })
+      return null
+    }
+
     const image = new ImageContainerProperty({
       xPosition: POSTER_X,
       yPosition: POSTER_Y,
       width: poster.width,
       height: poster.height,
-      containerID: 2,
+      containerID: 3,
       containerName: 'poster',
     })
 
     await this.render({
-      containerTotalNum: 2,
-      textObject: [text],
+      containerTotalNum: 3,
+      textObject: [text, statusC],
       imageObject: [image],
     })
 
     // Bilddaten getrennt und seriell nachschieben (nie nebenlaeufig).
-    try {
-      await this.bridge.updateImageRawData(
+    // Bei sendFailed (BLE-Transfer) einmal wiederholen - kann transient sein.
+    const send = async (): Promise<string> => {
+      const res = await this.bridge.updateImageRawData(
         new ImageRawDataUpdate({
-          containerID: 2,
+          containerID: 3,
           containerName: 'poster',
           imageData: poster.data,
         }),
       )
+      return String(res)
+    }
+    try {
+      let res = await send()
+      if (res === 'sendFailed') res = await send()
+      return res
     } catch (e) {
       console.error('updateImageRawData failed:', e)
+      return `exception:${e instanceof Error ? e.message : String(e)}`
+    }
+  }
+
+  /** Statuszeile der Detailseite in-place aktualisieren (kein Rebuild). */
+  async setStatus(status: string): Promise<void> {
+    try {
+      await this.bridge.textContainerUpgrade({
+        containerID: 2,
+        containerName: 'status',
+        content: clamp(status, 120),
+        contentOffset: 0,
+        contentLength: 0,
+      })
+    } catch (e) {
+      console.error('setStatus failed:', e)
     }
   }
 
