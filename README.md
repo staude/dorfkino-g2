@@ -1,7 +1,7 @@
 # dorfkino-g2
 
 Even-G2-Plugin, das das Kinoprogramm des **Dorfkinos im Bürgertreff** auf der
-Brille anzeigt. Ablauf: Spielstätte wählen -> Vorstellungen nach Datum
+Brille anzeigt. **Verfügbar im Even Hub Store** (v0.2.0, seit 2026-07-27). Ablauf: Spielstätte wählen -> Vorstellungen nach Datum
 durchsehen -> Vorstellung antippen -> Detail mit Titel, Zeit, Ort,
 Inhaltsangabe und Filmplakat als Graustufenbild.
 
