@@ -34,6 +34,7 @@ import {
   descriptionPages,
 } from './format'
 import { loadPoster, canvasToBytes, type PosterResult } from './poster'
+import { initPhoneUi } from './phone'
 import { Renderer } from './render'
 
 // Even Hub: Scroll-Gesten kommen als textEvent (SCROLL_TOP=1, SCROLL_BOTTOM=2).
@@ -76,6 +77,9 @@ type State =
   | { name: 'error'; message: string }
 
 async function main(): Promise<void> {
+  // Handy-Seite ZUERST aufbauen (Review-Anforderung: WebView nie leer) -
+  // waitForEvenAppBridge haengt im normalen Browser sonst vor leerer Seite.
+  const phone = initPhoneUi()
   const bridge = await waitForEvenAppBridge()
   const view = new Renderer(bridge)
 
@@ -102,13 +106,16 @@ async function main(): Promise<void> {
       await view.text(TITLE, 'Programm wird geladen ...')
       const all = upcoming(await fetchScreenings())
       if (all.length === 0) {
+        phone.setStatus('Keine kommenden Vorstellungen gefunden.')
         state = { name: 'error', message: 'Keine kommenden Vorstellungen gefunden.' }
         await renderError()
         return
       }
+      phone.setScreenings(all)
       state = { name: 'venues', all, groups: venueGroups(all) }
       await renderVenues()
     } catch (e) {
+      phone.setStatus(`Fehler beim Laden: ${errMsg(e)}`)
       state = { name: 'error', message: errMsg(e) }
       await renderError()
     } finally {

@@ -1,7 +1,7 @@
 {
   "package_id": "net.staude.dorfkinog2",
   "name": "Dorfkino G2",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Kinoprogramm des Dorfkinos im Bürgertreff Neuendettelsau: Spielstätte wählen (Kino K7 / Kino im Bürgertreff), kommende Vorstellungen nach Datum durchsehen und Details mit Inhaltsangabe und Filmplakat direkt auf der Brille lesen.",
   "tagline": "Das Dorfkino-Programm auf deiner Brille",
   "author": "Frank Neumann-Staude",
