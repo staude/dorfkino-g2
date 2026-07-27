@@ -6,13 +6,14 @@
 // mit getUTC* lesen, damit 15:00 auch als 15:00 erscheint.
 
 import type { Screening } from './dorfkino'
+import { weekdays } from './i18n'
 
 /** Auf max. `max` Zeichen kuerzen (ohne Ellipsis-Glyph, firmware-sicher). */
 export function clamp(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max)
 }
 
-const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
+const WEEKDAYS = weekdays()
 
 function hhmm(dt: Date): string {
   const h = String(dt.getUTCHours()).padStart(2, '0')

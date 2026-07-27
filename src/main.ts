@@ -35,6 +35,7 @@ import {
 } from './format'
 import { loadPoster, canvasToBytes, type PosterResult } from './poster'
 import { initPhoneUi } from './phone'
+import { t } from './i18n'
 import { Renderer } from './render'
 
 // Even Hub: Scroll-Gesten kommen als textEvent (SCROLL_TOP=1, SCROLL_BOTTOM=2).
@@ -103,11 +104,11 @@ async function main(): Promise<void> {
     busy = true
     try {
       state = { name: 'loading' }
-      await view.text(TITLE, 'Programm wird geladen ...')
+      await view.text(TITLE, t('loading'))
       const all = upcoming(await fetchScreenings())
       if (all.length === 0) {
-        phone.setStatus('Keine kommenden Vorstellungen gefunden.')
-        state = { name: 'error', message: 'Keine kommenden Vorstellungen gefunden.' }
+        phone.setStatus(t('noneFound'))
+        state = { name: 'error', message: t('noneFound') }
         await renderError()
         return
       }
@@ -115,7 +116,7 @@ async function main(): Promise<void> {
       state = { name: 'venues', all, groups: venueGroups(all) }
       await renderVenues()
     } catch (e) {
-      phone.setStatus(`Fehler beim Laden: ${errMsg(e)}`)
+      phone.setStatus(t('phLoadError', { msg: errMsg(e) }))
       state = { name: 'error', message: errMsg(e) }
       await renderError()
     } finally {
@@ -199,13 +200,13 @@ async function main(): Promise<void> {
    *  und Bluetooth aus/an. */
   function detailStatus(d: DetailState): string {
     const parts: string[] = []
-    if (d.pages.length > 1) parts.push(`Seite ${d.page + 1}/${d.pages.length}`)
+    if (d.pages.length > 1) parts.push(t('page', { p: d.page + 1, n: d.pages.length }))
     if (d.page === 0 && POSTERS_ENABLED) {
-      if (d.poster === null) parts.push('Bild lädt ...')
-      else if (!d.poster.ok) parts.push(`Bild: ${d.poster.reason}`)
-      else if (d.imgResult && d.imgResult !== 'success') parts.push(`Bild: ${d.imgResult}`)
+      if (d.poster === null) parts.push(t('imgLoading'))
+      else if (!d.poster.ok) parts.push(`${t('imgPrefix')}: ${d.poster.reason}`)
+      else if (d.imgResult && d.imgResult !== 'success') parts.push(`${t('imgPrefix')}: ${d.imgResult}`)
     }
-    parts.push(d.page < d.pages.length - 1 ? 'Tipp: weiter' : 'Doppeltipp: zurück')
+    parts.push(d.page < d.pages.length - 1 ? t('tipNext') : t('tipBack'))
     return parts.join('  |  ')
   }
 
@@ -245,7 +246,7 @@ async function main(): Promise<void> {
   async function renderVenues(): Promise<void> {
     if (state.name !== 'venues') return
     // Zeile 0 = No-Op-Kopfzeile (faengt den Auto-Select ab), danach die Venues.
-    const items = ['- Spielstätte wählen -', ...state.groups.map((g) => venueLabel(g.label, g.count))]
+    const items = [t('venueHeader'), ...state.groups.map((g) => venueLabel(g.label, g.count))]
     await view.list(TITLE, items)
   }
 
@@ -260,11 +261,11 @@ async function main(): Promise<void> {
     const list = d.screenings
     const totalPages = Math.max(1, Math.ceil(list.length / PROGRAM_PAGE))
     const page = Math.min(d.page, totalPages - 1)
-    const items: string[] = [`- Programm ${page + 1}/${totalPages} -`]
+    const items: string[] = [t('programHeader', { p: page + 1, n: totalPages })]
     const actions: RowAction[] = [null] // Kopfzeile: faengt den Auto-Select ab
     const start = page * PROGRAM_PAGE
     if (page > 0) {
-      items.push('<< zurueck')
+      items.push(t('rowBack'))
       actions.push('prev')
     }
     for (const s of list.slice(start, start + PROGRAM_PAGE)) {
@@ -272,7 +273,7 @@ async function main(): Promise<void> {
       actions.push(s)
     }
     if (start + PROGRAM_PAGE < list.length) {
-      items.push('>> weiter')
+      items.push(t('rowNext'))
       actions.push('next')
     }
     return { items, actions }
@@ -291,7 +292,7 @@ async function main(): Promise<void> {
 
   async function renderError(): Promise<void> {
     if (state.name !== 'error') return
-    await view.text('FEHLER', `${state.message}\n\nTipp: erneut versuchen\nDoppeltipp: beenden`)
+    await view.text(t('errorTitle'), `${state.message}\n\n${t('errorHint')}`)
   }
 
   async function rerender(): Promise<void> {
@@ -305,7 +306,7 @@ async function main(): Promise<void> {
       case 'error':
         return renderError()
       case 'loading':
-        return view.text(TITLE, 'Programm wird geladen ...')
+        return view.text(TITLE, t('loading'))
     }
   }
 

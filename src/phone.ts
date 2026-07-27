@@ -5,6 +5,7 @@
 // Tokens, hell/dunkel; Akzent #FEF991 sparsam, NIE das Brillen-Gruen).
 
 import type { Screening } from './dorfkino'
+import { t, weekdays } from './i18n'
 
 const CSS = `
 :root {
@@ -67,7 +68,7 @@ const ICON_SVG = `
   <rect x="4" y="20" width="8" height="2"/>
 </svg>`
 
-const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
+const WEEKDAYS = weekdays()
 
 /** Wanduhrzeit aus der naiven Epoche (siehe dorfkino.ts) -> "Fr 07.08. 15:00" */
 function fmtWhen(s: Screening): string {
@@ -98,17 +99,13 @@ export function initPhoneUi(): PhoneUi {
   app.innerHTML = `
     <main class="wrap">
       <div class="head">${ICON_SVG}<h1>Dorfkino Neuendettelsau</h1></div>
-      <p class="tagline">Das Dorfkino-Programm auf deiner Brille</p>
-      <div class="status" id="ph-status">Programm wird geladen ...</div>
-      <div class="label">N&auml;chste Vorstellungen</div>
+      <p class="tagline">${t('phTagline')}</p>
+      <div class="status" id="ph-status">${t('phLoading')}</div>
+      <div class="label">${t('phNextSection')}</div>
       <div class="rows" id="ph-rows"></div>
-      <div class="label">Bedienung auf der Brille</div>
-      <p class="hints">
-        <b>Wischen</b> &ndash; Liste scrollen, Seiten bl&auml;ttern<br>
-        <b>Tippen</b> &ndash; ausw&auml;hlen / weiterlesen<br>
-        <b>Doppeltippen</b> &ndash; zur&uuml;ck / beenden
-      </p>
-      <p class="foot">Daten: planer.dorfkino-im-buergertreff.de &middot; Spielst&auml;tten: Kino K7 und Kino im B&uuml;rgertreff</p>
+      <div class="label">${t('phControlsSection')}</div>
+      <p class="hints">${t('phHints')}</p>
+      <p class="foot">${t('phFooter')}</p>
     </main>`
 
   const statusEl = app.querySelector<HTMLDivElement>('#ph-status')!
@@ -119,7 +116,7 @@ export function initPhoneUi(): PhoneUi {
       statusEl.textContent = text
     },
     setScreenings(list: Screening[]): void {
-      statusEl.innerHTML = `<b>${list.length} kommende Vorstellungen</b> &ndash; das volle Programm l&auml;uft auf der Brille.`
+      statusEl.innerHTML = t('phCount', { n: list.length })
       rowsEl.innerHTML = list
         .slice(0, 10)
         .map(

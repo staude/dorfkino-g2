@@ -8,6 +8,7 @@
 // anderen Orten (external_location).
 
 import { fetchJson } from './http'
+import { t } from './i18n'
 
 const API = 'https://planer.dorfkino-im-buergertreff.de/api/v1'
 
@@ -156,5 +157,5 @@ export function venueGroups(list: Screening[]): VenueGroup[] {
     else m.set(key, { code: key, label: s.cinemaLabel || s.cinema || '?', count: 1 })
   }
   const venues = [...m.values()].sort((a, b) => a.label.localeCompare(b.label, 'de'))
-  return [{ code: ALL_VENUES, label: 'Alle Spielstätten', count: list.length }, ...venues]
+  return [{ code: ALL_VENUES, label: t('allVenues'), count: list.length }, ...venues]
 }
